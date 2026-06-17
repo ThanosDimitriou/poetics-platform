@@ -31,6 +31,11 @@ This repo replaces Lovable-managed scaffolding, local tooling assumptions, and d
 - Android uses product flavors `local`, `staging`, and `prod` with placeholder `BuildConfig` values.
 - Supabase functions and migrations are checked into source control and should be promoted environment by environment instead of edited in production.
 
+## Agent handoff
+
+- Continuation context for future agents lives in `docs/AGENT_HANDOFF.md`.
+- A ready-to-use continuation prompt lives in `docs/NEXT_AGENT_PROMPT.md`.
+
 ## Validation
 
 - `pnpm install`
