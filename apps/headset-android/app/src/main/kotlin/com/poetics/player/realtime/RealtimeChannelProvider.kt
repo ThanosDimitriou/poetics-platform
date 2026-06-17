@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
@@ -27,15 +28,9 @@ import android.util.Log
  */
 interface RealtimeChannelProvider {
     fun channel(topic: String, presenceKey: String): ChannelHandle
-    suspend fun importSession(accessToken: String, refreshToken: String, expiresAt: Long): RealtimeSessionSnapshot
+    suspend fun importSession(accessToken: String, refreshToken: String, expiresAt: Long): String
     suspend fun setRealtimeAuth(accessToken: String)
 }
-
-data class RealtimeSessionSnapshot(
-    val accessToken: String,
-    val refreshToken: String,
-    val expiresAt: Long,
-)
 
 /**
  * Lightweight handle wrapping a Supabase [RealtimeChannel].
@@ -81,7 +76,7 @@ class SupabaseChannelProvider : RealtimeChannelProvider {
      *     token from that state immediately, causing "No refresh token found in
      *     current session" (IllegalStateException seen in AuthImpl.kt:533).
      */
-    override suspend fun importSession(accessToken: String, refreshToken: String, expiresAt: Long): RealtimeSessionSnapshot {
+    override suspend fun importSession(accessToken: String, refreshToken: String, expiresAt: Long): String {
         val nowSec       = System.currentTimeMillis() / 1000L
         val expiresInSec = expiresAt - nowSec   // signed: negative = already expired
 
@@ -102,11 +97,7 @@ class SupabaseChannelProvider : RealtimeChannelProvider {
                 )
             )
             Log.i(TAG, "importSession() — Path A: session imported ✓")
-            return RealtimeSessionSnapshot(
-                accessToken = SupabaseProvider.auth.currentAccessTokenOrNull() ?: accessToken,
-                refreshToken = refreshToken,
-                expiresAt = expiresAt,
-            )
+            return SupabaseProvider.auth.currentAccessTokenOrNull() ?: accessToken
         } else {
             // ── Path B: token expired/near-expiry — refresh directly ──────────
             // We bypass importSession entirely and call refreshSession(refreshToken)
@@ -117,11 +108,7 @@ class SupabaseChannelProvider : RealtimeChannelProvider {
                 "calling auth.refreshSession(refreshToken) directly")
             val refreshedSession = SupabaseProvider.auth.refreshSession(refreshToken)
             Log.i(TAG, "importSession() — Path B: session refreshed ✓ (new JWT obtained)")
-            return RealtimeSessionSnapshot(
-                accessToken = refreshedSession.accessToken,
-                refreshToken = refreshedSession.refreshToken,
-                expiresAt = (System.currentTimeMillis() / 1000L) + refreshedSession.expiresIn,
-            )
+            return refreshedSession.accessToken
         }
     }
 
@@ -158,6 +145,7 @@ private class SupabaseChannelHandle(private val ch: RealtimeChannel) : ChannelHa
     override suspend fun unsubscribe() {
         presenceSubscription?.cancel()
         presenceSubscription = null
+        presenceScope.cancel()
         ch.unsubscribe()
     }
 

@@ -8,16 +8,13 @@ import com.poetics.player.network.models.AckRequest
 import com.poetics.player.network.models.Command
 import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.playback.PlaybackManager
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.util.Collections
+
 
 /**
  * Executes commands received from heartbeat polling or Realtime broadcast.
@@ -37,18 +34,27 @@ class CommandExecutor(
 ) {
 
     // Recently executed command IDs — prevents double-execution.
-    // Bounded to last 100 to avoid unbounded growth.
-    private val executedIds: MutableSet<String> = Collections.synchronizedSet(
-        object : LinkedHashSet<String>() {
-            override fun add(element: String): Boolean {
-                if (size >= MAX_HISTORY) {
-                    val first = iterator().next()
-                    remove(first)
-                }
-                return super.add(element)
+    // Bounded to last MAX_HISTORY entries to avoid unbounded growth.
+    // All access goes through the explicit lock to keep compound
+    // operations (evict + add) atomic.
+    private val executedIds = LinkedHashSet<String>()
+    private val executedIdsLock = Any()
+
+    private fun recordExecutedId(id: String) {
+        synchronized(executedIdsLock) {
+            if (executedIds.size >= MAX_HISTORY) {
+                val first = executedIds.iterator().next()
+                executedIds.remove(first)
             }
+            executedIds.add(id)
         }
-    )
+    }
+
+    private fun wasAlreadyExecuted(id: String): Boolean {
+        synchronized(executedIdsLock) {
+            return id in executedIds
+        }
+    }
 
     /**
      * Process a list of commands in `requested_at` order (§5).
@@ -70,7 +76,7 @@ class CommandExecutor(
         deviceToken: String,
     ) {
         for (command in commands) {
-            executedIds.add(command.id)
+            recordExecutedId(command.id)
             Log.i(TAG, "Acking command without execution: ${command.command} (${command.id})")
             ack(command.id, "ack", null, deviceToken)
         }
@@ -81,13 +87,12 @@ class CommandExecutor(
      * If already executed (dedup), just re-ack without re-executing.
      */
     suspend fun executeAndAck(command: Command, deviceToken: String) {
-        val alreadyExecuted = !executedIds.add(command.id)
-
-        if (alreadyExecuted) {
+        if (wasAlreadyExecuted(command.id)) {
             Log.d(TAG, "Command ${command.id} already executed, re-acking only")
             ack(command.id, "ack", null, deviceToken)
             return
         }
+        recordExecutedId(command.id)
 
         Log.i(TAG, "Executing command: ${command.command} (${command.id})")
 
@@ -103,8 +108,6 @@ class CommandExecutor(
                     CommandResult.Failed("Unknown command: ${command.command}")
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Command ${command.command} threw", e)
             CommandResult.Failed(e.message ?: "Internal error")
@@ -207,19 +210,15 @@ class CommandExecutor(
         deviceToken: String,
     ) {
         try {
-            withContext(NonCancellable) {
-                apiService.ackCommand(
-                    deviceToken = deviceToken,
-                    request = AckRequest(
-                        commandId = commandId,
-                        status = status,
-                        error = error,
-                    )
+            apiService.ackCommand(
+                deviceToken = deviceToken,
+                request = AckRequest(
+                    commandId = commandId,
+                    status = status,
+                    error = error,
                 )
-            }
+            )
             Log.d(TAG, "Acked $commandId as $status")
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to ack command $commandId", e)
             // Don't throw — command was already executed; ack failure is non-fatal

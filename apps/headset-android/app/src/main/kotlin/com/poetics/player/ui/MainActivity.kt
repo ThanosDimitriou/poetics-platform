@@ -16,6 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poetics.player.PoeticsApp
 import com.poetics.player.kiosk.KioskManager
 import com.poetics.player.playback.IdleLobbyBridge
 import com.poetics.player.playback.PlaybackState
@@ -68,14 +69,9 @@ class MainActivity : ComponentActivity() {
                     updateIdleSurfaceVisibility(hideIdleSurface)
                 }
 
-                // Wire up HeartbeatService dependencies
-                HeartbeatService.playbackManager = vm.playbackManager
-                HeartbeatService.apiService = vm.apiService
-                HeartbeatService.commandExecutor = vm.commandExecutor
-                HeartbeatService.secureStorage = vm.secureStorage
-                HeartbeatService.realtimeManager = vm.realtimeManager
-
                 // Start heartbeat service once paired
+                // (Dependencies are now app-scoped singletons on PoeticsApp —
+                //  no per-recomposition wiring needed.)
                 if (screen != MainViewModel.Screen.PAIRING) {
                     startHeartbeatService()
                 }
@@ -130,11 +126,6 @@ class MainActivity : ComponentActivity() {
                 // Debug: handle test_video intent extras
                 // Usage: adb shell am start -n com.poetics.player/.ui.MainActivity --es test_video "test_360.mp4" --esa test_intro_videos "intro_360.mp4"
                 LaunchedEffect(Unit) {
-                    intent?.getStringExtra("pair_code")?.let { pairCode ->
-                        vm.pair(pairCode)
-                        intent?.removeExtra("pair_code")
-                    }
-
                     intent?.getStringExtra("test_video")?.let { fileName ->
                         val introVideoFileNames = intent?.getStringArrayExtra("test_intro_videos")?.toList().orEmpty()
                         vm.debugTestPlay(fileName, introVideoFileNames)
@@ -273,12 +264,12 @@ class MainActivity : ComponentActivity() {
         // Only signal sleep if we're NOT transitioning to ImmersivePlaybackActivity.
         // On Quest, launching the VR activity causes MainActivity.onPause() to fire —
         // we must not treat that as a headset sleep and kill playback.
-        val vm = try {
-            androidx.lifecycle.ViewModelProvider(this)[MainViewModel::class.java]
-        } catch (_: Exception) { null }
+        // Read directly from the app-scoped singleton instead of the ViewModel
+        // to avoid fragile ViewModelProvider access that can silently fail.
+        val isLaunchingImmersive = (application as PoeticsApp).playbackManager.isLaunchingImmersive
         val isIdleLobbyTransition = SpatialLobbyState.idleLobbyLaunchInProgress || IdleLobbyBridge.isLobbyProcessRunning(this)
         if (
-            vm?.playbackManager?.isLaunchingImmersive != true &&
+            !isLaunchingImmersive &&
             !HeartbeatService.immersiveLaunchInProgress &&
             !isIdleLobbyTransition
         ) {

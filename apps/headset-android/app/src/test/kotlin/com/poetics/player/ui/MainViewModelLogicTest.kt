@@ -107,6 +107,6 @@ class MainViewModelLogicTest {
     fun `unpair calls disconnect on realtimeManager`() = runTest {
         realtimeManager.disconnect()
 
-        coVerify(exactly = 1) { realtimeManager.disconnect() }
+        verify(exactly = 1) { realtimeManager.disconnect() }
     }
 }

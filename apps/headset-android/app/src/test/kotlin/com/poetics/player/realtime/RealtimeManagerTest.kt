@@ -86,35 +86,12 @@ class RealtimeManagerTest {
     fun `connect imports session with correct credentials`() = runBlocking {
         manager.connect()
         assertEquals("access-token", channelProvider.importedAccessToken)
-        assertEquals("access-token", storage.storedRtAccessToken)
-        assertEquals("refresh-token", storage.storedRtRefreshToken)
-        assertEquals(storage.rtExpiresAt, storage.storedRtExpiresAt)
-        assertEquals("pods:org-789", storage.storedRtTopic)
     }
 
     @Test
     fun `connect applies realtime auth with imported access token`() = runBlocking {
         manager.connect()
         assertEquals("access-token", channelProvider.realtimeAuthToken)
-    }
-
-    @Test
-    fun `connect persists refreshed realtime session when token is near expiry`() = runBlocking {
-        val freshExpiresAt = (System.currentTimeMillis() / 1000) + 3_600
-        storage.rtExpiresAt = (System.currentTimeMillis() / 1000) - 10
-        channelProvider.importedSession = RealtimeSessionSnapshot(
-            accessToken = "fresh-access-token",
-            refreshToken = "fresh-refresh-token",
-            expiresAt = freshExpiresAt,
-        )
-
-        manager.connect()
-
-        assertEquals("fresh-access-token", channelProvider.realtimeAuthToken)
-        assertEquals("fresh-access-token", storage.storedRtAccessToken)
-        assertEquals("fresh-refresh-token", storage.storedRtRefreshToken)
-        assertEquals(freshExpiresAt, storage.storedRtExpiresAt)
-        assertEquals("pods:org-789", storage.storedRtTopic)
     }
 
     @Test

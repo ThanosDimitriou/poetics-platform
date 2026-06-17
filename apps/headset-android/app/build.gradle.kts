@@ -8,6 +8,8 @@ plugins {
 
 android {
     namespace = "com.poetics.player"
+    // compileSdk 36 is required by transitive dependency androidx.browser:browser:1.10.0.
+    // targetSdk remains 35 — the app does not use API-36-only runtime behaviors.
     compileSdk = 36
 
     defaultConfig {

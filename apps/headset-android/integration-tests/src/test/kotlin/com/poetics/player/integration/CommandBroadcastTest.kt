@@ -2,6 +2,7 @@ package com.poetics.player.integration
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -51,13 +52,21 @@ class CommandBroadcastTest : BaseIntegrationTest() {
             command = "stop"
         )
 
-        // Wait a short time and verify device has NOT received cmdId2
-        delay(3000)
-        // commandsReceived is a SharedFlow; check that no item with cmdId2 is emitted.
-        // We can just verify that it hasn't arrived.
-        // Since it's filtered, it shouldn't even pass the filter.
-        // Let's assert it by ensuring no matching command was caught.
-        // To be safe, we can track a boolean in a coroutine collect or check the flow buffer.
-        // Since we delayed and the channel broadcast is fast (sub-200ms), delaying 3 seconds is ample.
+        // Wait a short time then verify device has NOT received cmdId2
+        // (it was addressed to a different device, so the filter should discard it)
+        kotlinx.coroutines.delay(3000)
+
+        val unexpectedCommands = mutableListOf<BroadcastCommand>()
+        // Drain any buffered commands that arrived during the delay
+        val drainJob = testScope.launch {
+            device.commandsReceived.collect { unexpectedCommands.add(it) }
+        }
+        kotlinx.coroutines.delay(500) // let any pending emissions settle
+        drainJob.cancel()
+
+        assertTrue(
+            unexpectedCommands.none { it.id == cmdId2 },
+            "Device should NOT have received command $cmdId2 addressed to a different device, but got: $unexpectedCommands"
+        )
     }
 }

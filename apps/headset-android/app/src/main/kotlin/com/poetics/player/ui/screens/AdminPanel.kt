@@ -46,9 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.res.stringResource
 import com.poetics.player.BuildConfig
-import com.poetics.player.R
 import com.poetics.player.Constants
 import com.poetics.player.kiosk.KioskManager
 import com.poetics.player.playback.PlaybackState
@@ -72,7 +70,6 @@ fun AdminPanel(
     var pinEntered by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
-    var showOfflineKioskPlaceholder by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -115,8 +112,6 @@ fun AdminPanel(
                 AdminContent(
                     viewModel = viewModel,
                     kioskManager = kioskManager,
-                    showOfflineKioskPlaceholder = showOfflineKioskPlaceholder,
-                    onOfflineKioskPlaceholderClick = { showOfflineKioskPlaceholder = true },
                     onDismiss = onDismiss,
                 )
             }
@@ -220,8 +215,6 @@ private fun PinGate(
 private fun AdminContent(
     viewModel: MainViewModel,
     kioskManager: KioskManager,
-    showOfflineKioskPlaceholder: Boolean,
-    onOfflineKioskPlaceholderClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val playbackState by viewModel.playbackState.collectAsState()
@@ -391,39 +384,6 @@ private fun AdminContent(
             ) {
                 Text("Unpair Device")
             }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // ── Offline Kiosk ───────────────────────────────────
-        SectionHeader(stringResource(R.string.offline_kiosk_title))
-        Text(
-            text = stringResource(R.string.offline_kiosk_placeholder),
-            style = MaterialTheme.typography.bodySmall,
-            color = PoeticsColors.TextSecondary,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = onOfflineKioskPlaceholderClick,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = PoeticsColors.SurfaceVariant,
-                contentColor = PoeticsColors.TextPrimary,
-            ),
-            shape = RoundedCornerShape(8.dp),
-        ) {
-            Text(stringResource(R.string.offline_kiosk_button))
-        }
-        AnimatedVisibility(
-            visible = showOfflineKioskPlaceholder,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Text(
-                text = "Placeholder only: we will wire this into local kiosk setup next.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PoeticsColors.TextTertiary,
-                modifier = Modifier.padding(top = 10.dp),
-            )
         }
     }
 }

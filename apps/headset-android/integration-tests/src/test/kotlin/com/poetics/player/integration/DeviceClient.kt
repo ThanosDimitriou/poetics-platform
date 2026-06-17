@@ -113,6 +113,39 @@ class DeviceClient(
         pairResponse = null
     }
 
+    /**
+     * Returns true if the cached access token has expired (or will within 60 seconds).
+     */
+    fun isSessionExpired(): Boolean {
+        val rtSession = pairResponse?.realtime ?: return true
+        val nowEpochSec = System.currentTimeMillis() / 1000
+        return nowEpochSec >= (rtSession.expiresAt - 60)
+    }
+
+    /**
+     * Refreshes the Supabase session using the cached refresh token.
+     * Updates [pairResponse] and persists the new tokens to disk.
+     *
+     * @throws Exception if the refresh token itself is expired or revoked.
+     */
+    suspend fun refreshSession() {
+        val session = pairResponse ?: throw IllegalStateException("No session to refresh.")
+        val rtSession = session.realtime ?: throw IllegalStateException("No realtime block in session.")
+
+        println("Refreshing expired access token using refresh token...")
+        val freshSession = supabase.auth.refreshSession(rtSession.refreshToken)
+        val updatedRealtime = rtSession.copy(
+            accessToken = freshSession.accessToken,
+            refreshToken = freshSession.refreshToken,
+            expiresAt = (System.currentTimeMillis() / 1000) + freshSession.expiresIn,
+            expiresIn = freshSession.expiresIn
+        )
+        val updatedResponse = session.copy(realtime = updatedRealtime)
+        this.pairResponse = updatedResponse
+        saveSession(updatedResponse)
+        println("Token refreshed successfully. New expiry: ${updatedRealtime.expiresAt}")
+    }
+
     suspend fun pair(code: String): PairResponse {
         val request = PairRequest(
             pairCode = code,

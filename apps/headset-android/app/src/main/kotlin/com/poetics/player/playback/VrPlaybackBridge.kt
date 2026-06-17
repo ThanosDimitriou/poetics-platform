@@ -34,11 +34,16 @@ object VrPlaybackBridge {
 
     /**
      * Called from the :vr process to write current playback position and state.
+     * Uses write-to-temp-then-rename for atomicity — prevents the main process
+     * from reading a partially-written (truncated) file.
      */
     fun writeState(context: Context, positionSeconds: Int, durationSeconds: Int, state: PlaybackState) {
         try {
             val data = "$positionSeconds|$durationSeconds|${System.currentTimeMillis()}|${state.name}"
-            bridgeFile(context).writeText(data)
+            val target = bridgeFile(context)
+            val temp = File(target.parent, "${target.name}.tmp")
+            temp.writeText(data)
+            temp.renameTo(target)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write state: ${e.message}")
         }

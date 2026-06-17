@@ -23,21 +23,6 @@ interface SecureStorageReader {
 }
 
 /**
- * Writable view of the realtime session storage.
- *
- * Realtime refreshes can rotate both access and refresh tokens, so reconnects
- * need a way to persist the latest pair back to disk.
- */
-interface RealtimeSessionStore {
-    suspend fun storeRealtimeSession(
-        accessToken: String,
-        refreshToken: String,
-        expiresAt: Long,
-        topic: String,
-    )
-}
-
-/**
  * Read-only view of playback state for components that only observe
  * playback (e.g. [RealtimeManager] for presence/telemetry).
  *

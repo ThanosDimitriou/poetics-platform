@@ -10,9 +10,6 @@
     <string name="admin_pin_subtitle">Enter PIN to access diagnostics</string>
     <string name="unpair_button">Unpair Device</string>
     <string name="stop_button">Stop Playback</string>
-    <string name="offline_kiosk_button">Setup Offline Kiosk</string>
-    <string name="offline_kiosk_title">Offline Kiosk</string>
-    <string name="offline_kiosk_placeholder">Offline kiosk setup is coming soon. This will be the place to configure the player for local kiosk operation without dashboard connectivity.</string>
     <string name="notification_title">Poetics Player</string>
     <string name="notification_text">Connected to operator dashboard</string>
 </resources>

@@ -36,8 +36,17 @@
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
 
+# Meta Spatial SDK — keep all classes so JNI native method registration works
+-keep class com.meta.spatial.** { *; }
+-dontwarn com.meta.spatial.**
+
 # Meta Spatial SDK optional platform classes
 -dontwarn horizonos.app.container.TaskContainer
 -dontwarn horizonos.app.container.TaskContainerManager$TaskContainerCallback
 -dontwarn horizonos.app.container.TaskContainerManager
 -dontwarn vros.os.VrosBuild
+
+# OkHttp optional platform classes (BouncyCastle, Conscrypt, OpenJSSE)
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

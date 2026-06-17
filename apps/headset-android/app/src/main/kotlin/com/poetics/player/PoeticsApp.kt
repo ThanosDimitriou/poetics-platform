@@ -6,10 +6,20 @@ import com.google.crypto.tink.Aead
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.aead.AeadKeyTemplates
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import com.poetics.player.command.CommandExecutor
+import com.poetics.player.data.SecureStorage
+import com.poetics.player.network.ApiService
+import com.poetics.player.playback.PlaybackManager
+import com.poetics.player.realtime.AndroidBatteryInfoProvider
+import com.poetics.player.realtime.BatteryInfoProvider
+import com.poetics.player.realtime.RealtimeManager
 
 /**
  * Application entry point.
  * Initialises Tink for encrypted storage and holds app-wide singletons.
+ *
+ * All managers live here (not in MainViewModel) so that the HeartbeatService
+ * and any recreated ViewModels always use the same instances.
  */
 class PoeticsApp : Application() {
 
@@ -17,6 +27,18 @@ class PoeticsApp : Application() {
 
     lateinit var aead: Aead
         private set
+
+    // ── App-scoped singletons ──────────────────────────────
+    // Lazy so they are created on first access (after onCreate finishes).
+
+    val secureStorage: SecureStorage by lazy { SecureStorage.getInstance(this) }
+    val apiService: ApiService by lazy { ApiService() }
+    val batteryInfoProvider: BatteryInfoProvider by lazy { AndroidBatteryInfoProvider(this) }
+    val playbackManager: PlaybackManager by lazy { PlaybackManager(this) }
+    val commandExecutor: CommandExecutor by lazy { CommandExecutor(this, playbackManager, apiService) }
+    val realtimeManager: RealtimeManager by lazy {
+        RealtimeManager(this, secureStorage, playbackManager, commandExecutor, apiService)
+    }
 
     override fun onCreate() {
         super.onCreate()

@@ -133,7 +133,18 @@ class LobbyActivity : AppSystemActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        try {
+            super.onCreate(savedInstanceState)
+        } catch (e: Exception) {
+            // The Meta Spatial SDK can crash during onCreate when:
+            // 1. Two VR activities exist in the same process (IllegalStateException)
+            // 2. Native data model has a null pointer after inconsistent restart
+            //    (RuntimeException wrapping InvocationTargetException with native assert)
+            // Finish this instance gracefully instead of crash-looping.
+            Log.w(TAG, "Spatial SDK failed during lobby onCreate — finishing this instance", e)
+            finish()
+            return
+        }
         IdleLobbyBridge.registerLobbyProcess(applicationContext)
         readStatusExtras(intent)
         applyBridgeStatus()

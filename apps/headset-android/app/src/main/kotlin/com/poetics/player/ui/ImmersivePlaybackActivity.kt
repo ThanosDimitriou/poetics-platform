@@ -668,6 +668,7 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
         )
     }
 
+
     private fun updateSubtitleOverlay(cues: List<Cue>) {
         if (sidecarSubtitleCues.isNotEmpty()) return
 

@@ -7,7 +7,6 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.realtime
-import io.ktor.client.engine.cio.CIO
 
 /**
  * Singleton Supabase client configured with Auth + Realtime plugins.

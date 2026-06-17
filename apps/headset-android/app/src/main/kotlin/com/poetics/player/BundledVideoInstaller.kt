@@ -23,19 +23,31 @@ class BundledVideoInstaller {
         videoDir: File,
         bundledVideo: BundledVideo,
     ) {
-        val videoBytes = context.assets.open(bundledVideo.assetPath).use { input ->
-            input.readBytes()
+        // Determine the expected size by streaming through the asset once.
+        // This avoids loading the entire video into memory (which can OOM
+        // on large 360° files during Application.onCreate).
+        val assetSize = context.assets.open(bundledVideo.assetPath).use { input ->
+            var total = 0L
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+            }
+            total
         }
 
         bundledVideo.targetFileNames.forEach { targetFileName ->
             val targetFile = File(videoDir, targetFileName)
-            if (targetFile.exists() && targetFile.length() == videoBytes.size.toLong()) {
+            if (targetFile.exists() && targetFile.length() == assetSize) {
                 return@forEach
             }
 
             val tempFile = File(videoDir, "$targetFileName.tmp")
-            tempFile.outputStream().use { output ->
-                output.write(videoBytes)
+            context.assets.open(bundledVideo.assetPath).use { input ->
+                tempFile.outputStream().buffered().use { output ->
+                    input.copyTo(output)
+                }
             }
 
             if (targetFile.exists() && !targetFile.delete()) {

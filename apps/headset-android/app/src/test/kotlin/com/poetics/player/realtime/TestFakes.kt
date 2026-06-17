@@ -17,7 +17,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Fake [SecureStorageReader] — stores values in plain memory.
  */
-class FakeSecureStorage : SecureStorageReader, RealtimeSessionStore {
+class FakeSecureStorage : SecureStorageReader {
     var deviceToken: String? = "test-device-token"
     var deviceId: String? = "device-123"
     var organizationId: String? = "org-789"
@@ -26,10 +26,6 @@ class FakeSecureStorage : SecureStorageReader, RealtimeSessionStore {
     var rtRefreshToken: String? = "refresh-token"
     var rtExpiresAt: Long? = System.currentTimeMillis() / 1000 + 3600
     var rtTopic: String? = "pods:org-789"
-    var storedRtAccessToken: String? = null
-    var storedRtRefreshToken: String? = null
-    var storedRtExpiresAt: Long? = null
-    var storedRtTopic: String? = null
 
     override suspend fun getDeviceToken(): String? = deviceToken
     override suspend fun getDeviceId(): String? = deviceId
@@ -40,18 +36,6 @@ class FakeSecureStorage : SecureStorageReader, RealtimeSessionStore {
     override suspend fun getRtExpiresAt(): Long? = rtExpiresAt
     override suspend fun getRtTopic(): String? = rtTopic
     override suspend fun hasToken(): Boolean = deviceToken != null
-
-    override suspend fun storeRealtimeSession(
-        accessToken: String,
-        refreshToken: String,
-        expiresAt: Long,
-        topic: String,
-    ) {
-        storedRtAccessToken = accessToken
-        storedRtRefreshToken = refreshToken
-        storedRtExpiresAt = expiresAt
-        storedRtTopic = topic
-    }
 }
 
 /**
@@ -110,15 +94,12 @@ class FakeChannelHandle : ChannelHandle {
  */
 class FakeChannelProvider(val handle: FakeChannelHandle = FakeChannelHandle()) : RealtimeChannelProvider {
     var importedAccessToken: String? = null
-    var importedRefreshToken: String? = null
-    var importedExpiresAt: Long? = null
     var realtimeAuthToken: String? = null
     var channelTopic: String? = null
     var presenceKey: String? = null
     var channelCallCount = 0
     var importError: Exception? = null
     var setAuthError: Exception? = null
-    var importedSession: RealtimeSessionSnapshot? = null
 
     override fun channel(topic: String, presenceKey: String): ChannelHandle {
         channelTopic = topic
@@ -127,17 +108,11 @@ class FakeChannelProvider(val handle: FakeChannelHandle = FakeChannelHandle()) :
         return handle
     }
 
-    override suspend fun importSession(accessToken: String, refreshToken: String, expiresAt: Long): RealtimeSessionSnapshot {
+    override suspend fun importSession(accessToken: String, refreshToken: String, expiresAt: Long): String {
         importError?.let { throw it }
         handle.callOrder.add("importSession")
         importedAccessToken = accessToken
-        importedRefreshToken = refreshToken
-        importedExpiresAt = expiresAt
-        return importedSession ?: RealtimeSessionSnapshot(
-            accessToken = accessToken,
-            refreshToken = refreshToken,
-            expiresAt = expiresAt,
-        )
+        return accessToken
     }
 
     override suspend fun setRealtimeAuth(accessToken: String) {

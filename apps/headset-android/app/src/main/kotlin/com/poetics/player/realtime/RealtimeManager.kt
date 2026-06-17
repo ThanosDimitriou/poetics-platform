@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -180,26 +179,15 @@ class RealtimeManager(
 
                 // ── Step 2: Import session + refresh if expired ──
                 Log.i(TAG, "connect() — calling importSession()")
-                val importedSession = channelProvider.importSession(
+                val appliedAccessToken = channelProvider.importSession(
                     accessToken  = accessToken,
                     refreshToken = refreshToken,
                     expiresAt    = expiresAt ?: (System.currentTimeMillis() / 1000L),
                 )
                 Log.i(TAG, "[AUTH] setSession ok")
 
-                channelProvider.setRealtimeAuth(importedSession.accessToken)
+                channelProvider.setRealtimeAuth(appliedAccessToken)
                 Log.i(TAG, "[RT] setAuth ok")
-
-                runCatching {
-                    (secureStorage as? RealtimeSessionStore)?.storeRealtimeSession(
-                        accessToken = importedSession.accessToken,
-                        refreshToken = importedSession.refreshToken,
-                        expiresAt = importedSession.expiresAt,
-                        topic = topic,
-                    )
-                }.onFailure { error ->
-                    Log.w(TAG, "connect() — failed to persist refreshed realtime session", error)
-                }
 
                 // ── Step 3: Create channel ───────────────────────
                 Log.i(TAG, "connect() — creating channel: $topic")
@@ -265,22 +253,34 @@ class RealtimeManager(
         }
     }
 
-    private suspend fun cleanupFailedConnection() {
-        disconnect()
-    }
-
-    /**
-     * Disconnect cleanly (screen off, unpair, or shutdown).
-     * Untracking presence happens implicitly when the channel is unsubscribed.
-     */
-    suspend fun disconnect() {
+    private fun cleanupFailedConnection() {
         telemetryTickerJob?.cancel()
         telemetryStateJob?.cancel()
         commandJob?.cancel()
         presenceJob?.cancel()
         val staleChannel = channel
         channel = null
-        withContext(NonCancellable) {
+        scope.launch {
+            try {
+                staleChannel?.unsubscribe()
+            } catch (e: Exception) {
+                Log.w(TAG, "cleanupFailedConnection() — error unsubscribing", e)
+            }
+        }
+    }
+
+    /**
+     * Disconnect cleanly (screen off, unpair, or shutdown).
+     * Untracking presence happens implicitly when the channel is unsubscribed.
+     */
+    fun disconnect() {
+        telemetryTickerJob?.cancel()
+        telemetryStateJob?.cancel()
+        commandJob?.cancel()
+        presenceJob?.cancel()
+        val staleChannel = channel
+        channel = null
+        scope.launch {
             try {
                 staleChannel?.unsubscribe()
             } catch (e: Exception) {
@@ -297,9 +297,7 @@ class RealtimeManager(
      */
     fun onScreenOff() {
         Log.i(TAG, "Screen OFF — disconnecting Realtime")
-        _connectionState.value = ConnectionState.DISCONNECTED
-        HeartbeatService.realtimeActive = false
-        scope.launch { disconnect() }
+        disconnect()
     }
 
     /**
@@ -327,9 +325,7 @@ class RealtimeManager(
      * Full teardown — call on unpair or app destroy.
      */
     fun destroy() {
-        runBlocking(NonCancellable + Dispatchers.IO) {
-            disconnect()
-        }
+        disconnect()
         scope.cancel()
         ackScope.cancel()
     }

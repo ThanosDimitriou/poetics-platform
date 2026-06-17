@@ -36,6 +36,10 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+
+    // Prevent any single test from hanging the suite (e.g., expired tokens, unreachable backend)
+    systemProperty("junit.jupiter.execution.timeout.default", "60s")
+
     testLogging {
         events("started", "passed", "skipped", "failed", "standard_out", "standard_error")
         showStandardStreams = true

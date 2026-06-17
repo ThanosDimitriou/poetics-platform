@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.crypto.tink.Aead
 import com.poetics.player.PoeticsApp
-import com.poetics.player.realtime.RealtimeSessionStore
 import com.poetics.player.realtime.SecureStorageReader
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -33,7 +32,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
 class SecureStorage private constructor(
     private val dataStore: DataStore<Preferences>,
     private val aead: Aead,
-) : SecureStorageReader, RealtimeSessionStore {
+) : SecureStorageReader {
 
     // ── Keys ────────────────────────────────────────────────
     private object Keys {
@@ -99,7 +98,7 @@ class SecureStorage private constructor(
     }
 
     /** Store Realtime session data (access + refresh tokens). */
-    override suspend fun storeRealtimeSession(
+    suspend fun storeRealtimeSession(
         accessToken: String,
         refreshToken: String,
         expiresAt: Long,

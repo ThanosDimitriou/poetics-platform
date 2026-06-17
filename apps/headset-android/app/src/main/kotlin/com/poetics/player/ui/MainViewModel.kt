@@ -6,9 +6,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.poetics.player.command.CommandExecutor
-import com.poetics.player.data.SecureStorage
-import com.poetics.player.network.ApiService
+import com.poetics.player.PoeticsApp
 import com.poetics.player.network.AuthException
 import com.poetics.player.network.PairException
 import com.poetics.player.network.models.HeartbeatResponse
@@ -29,15 +27,20 @@ import kotlinx.coroutines.launch
 
 /**
  * Main ViewModel — orchestrates pairing, playback, and UI state.
+ *
+ * Dependencies are read from [PoeticsApp] singletons rather than created here,
+ * so that HeartbeatService and any recreated ViewModel always share the same
+ * instances.
  */
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    // ── Dependencies ────────────────────────────────────────
-    val secureStorage = SecureStorage.getInstance(application)
-    val apiService = ApiService()
-    val playbackManager = PlaybackManager(application)
-    val commandExecutor = CommandExecutor(application, playbackManager, apiService)
-    val realtimeManager = RealtimeManager(application, secureStorage, playbackManager, commandExecutor, apiService)
+    // ── Dependencies (app-scoped singletons) ────────────────
+    private val app get() = getApplication<Application>() as PoeticsApp
+    val secureStorage get() = app.secureStorage
+    val apiService get() = app.apiService
+    val playbackManager get() = app.playbackManager
+    val commandExecutor get() = app.commandExecutor
+    val realtimeManager get() = app.realtimeManager
 
     // ── Navigation state ────────────────────────────────────
     enum class Screen { PAIRING, IDLE, PLAYBACK }
@@ -309,13 +312,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
-        if (_deviceId.value != null) {
-            Log.i(TAG, "onCleared() while paired — preserving service-owned managers")
-            return
-        }
-        apiService.close()
-        realtimeManager.destroy()
-        playbackManager.release()
+        // Managers are app-scoped singletons on PoeticsApp — don't close/destroy
+        // them here. Their lifecycle is tied to the Application, not the ViewModel.
+        Log.i(TAG, "onCleared()")
     }
 
     companion object {

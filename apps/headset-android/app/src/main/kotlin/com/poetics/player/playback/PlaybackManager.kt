@@ -1,5 +1,6 @@
 package com.poetics.player.playback
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
@@ -171,7 +172,17 @@ class PlaybackManager(
             _errorMessage.value = null
             vrLaunchTimeMs = System.currentTimeMillis()
             isLaunchingImmersive = true   // suppress onPause kiosk trigger during VR switch
-            appContext.startActivity(intent)
+
+            // Use PendingIntent.send() so the system grants BAL_ALLOW_PENDING_INTENT.
+            // Direct startActivity() from a foreground service is blocked by Android
+            // when the process has no visible window.
+            val pendingIntent = PendingIntent.getActivity(
+                appContext,
+                0,
+                intent,
+                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            pendingIntent.send()
             return true
         }
 
@@ -375,6 +386,14 @@ class PlaybackManager(
     }
 
     private fun wakeForPlaybackLaunch() {
+        // Don't force-wake if the user has put the headset to sleep via the
+        // power button. Without this guard, kiosk auto-play would immediately
+        // wake the device after the user pressed the power button.
+        if (!HeartbeatService.screenOn) {
+            Log.d(TAG, "Skipping wake — user put headset to sleep")
+            return
+        }
+
         val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
         if (powerManager.isInteractive) return
 

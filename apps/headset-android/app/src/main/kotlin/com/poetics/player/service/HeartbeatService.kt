@@ -4,19 +4,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.BroadcastReceiver
+
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
+
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import com.poetics.player.Constants
+import com.poetics.player.PoeticsApp
 import com.poetics.player.R
-import com.poetics.player.command.CommandExecutor
-import com.poetics.player.data.SecureStorage
-import com.poetics.player.network.ApiService
 import com.poetics.player.network.AuthException
 import com.poetics.player.network.models.Command
 import com.poetics.player.network.models.HeartbeatRequest
@@ -24,10 +21,8 @@ import com.poetics.player.network.models.HeartbeatResponse
 import com.poetics.player.network.models.KioskConfig
 import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.playback.IdleLobbyBridge
-import com.poetics.player.playback.PlaybackManager
 import com.poetics.player.playback.PlaybackState
 import com.poetics.player.realtime.ConnectionState
-import com.poetics.player.realtime.RealtimeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,12 +72,13 @@ class HeartbeatService : Service() {
         private const val ACTION_APP_VISIBLE = "com.poetics.player.action.APP_VISIBLE"
         private const val ACTION_APP_HIDDEN = "com.poetics.player.action.APP_HIDDEN"
 
-        // Singletons set by MainActivity before starting the service
-        var playbackManager: PlaybackManager? = null
-        var apiService: ApiService? = null
-        var commandExecutor: CommandExecutor? = null
-        var secureStorage: SecureStorage? = null
-        var realtimeManager: RealtimeManager? = null
+        // Managers are app-scoped singletons on PoeticsApp.
+        // These accessors replace the old mutable vars that were set from Compose recomposition.
+        private val playbackManager get() = PoeticsApp.instance.playbackManager
+        private val apiService get() = PoeticsApp.instance.apiService
+        private val commandExecutor get() = PoeticsApp.instance.commandExecutor
+        private val secureStorage get() = PoeticsApp.instance.secureStorage
+        private val realtimeManager get() = PoeticsApp.instance.realtimeManager
         var realtimeActive: Boolean = false
         var immersiveLaunchInProgress: Boolean = false
 
@@ -153,7 +149,7 @@ class HeartbeatService : Service() {
          */
         fun onAppPause() {
             Log.i(TAG, "App paused (headset sleep) — pausing heartbeat")
-            val state = playbackManager?.playbackState?.value
+            val state = playbackManager.playbackState.value
             if (immersiveLaunchInProgress || state == PlaybackState.LOADING) {
                 Log.i(TAG, "Ignoring app pause during immersive launch")
                 return
@@ -161,8 +157,8 @@ class HeartbeatService : Service() {
             screenOn = false
             kioskArmedForWake = true
             kioskReplayPending = true
-            playbackManager?.stop()
-            realtimeManager?.onScreenOff()
+            playbackManager.stop()
+            realtimeManager.onScreenOff()
         }
 
         /**
@@ -176,8 +172,9 @@ class HeartbeatService : Service() {
             screenOn = true
             heartbeatServiceRef?.startHeartbeatLoop()
             heartbeatServiceRef?.pushIdleLobbyStatus()
-            CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
-                realtimeManager?.onScreenOn()
+            // Use the service's own scope instead of creating an orphan CoroutineScope.
+            heartbeatServiceRef?.scope?.launch(Dispatchers.Main) {
+                realtimeManager.onScreenOn()
             }
         }
 
@@ -305,22 +302,27 @@ class HeartbeatService : Service() {
                         Log.i(TAG, "PowerManager reports non-interactive — arming kiosk replay")
                     }
                     if (!shouldStopPlaybackOnNonInteractive(
-                            isLaunchingImmersive = playbackManager?.isLaunchingImmersive == true || immersiveLaunchInProgress,
-                            playbackState = playbackManager?.playbackState?.value,
-                            isImmersivePlaybackActive = playbackManager?.videoFormat?.value?.usesImmersiveActivity == true,
+                            isLaunchingImmersive = playbackManager.isLaunchingImmersive || immersiveLaunchInProgress,
+                            playbackState = playbackManager.playbackState.value,
+                            isImmersivePlaybackActive = playbackManager.videoFormat.value.usesImmersiveActivity,
                         )) {
                         Log.d(TAG, "Skipping stop during immersive launch while device reports non-interactive")
                         delay(Constants.HEARTBEAT_INTERVAL_MS)
                         continue
                     }
-                    screenOn = false
-                    kioskArmedForWake = true
-                    kioskReplayPending = true
-                    withContext(Dispatchers.Main) {
-                        playbackManager?.stop()
+                    if (screenOn) {
+                        // First detection of sleep — stop playback and arm kiosk replay
+                        screenOn = false
+                        kioskArmedForWake = true
+                        kioskReplayPending = true
+                        withContext(Dispatchers.Main) {
+                            playbackManager.stop()
+                        }
+                        delay(Constants.HEARTBEAT_INTERVAL_MS)
+                        continue
                     }
-                    delay(Constants.HEARTBEAT_INTERVAL_MS)
-                    continue
+                    // Already sleeping — fall through to send heartbeat so kiosk
+                    // config can arrive and trigger replay when the user wakes.
                 }
                 if (!screenOn) {
                     Log.i(TAG, "PowerManager reports interactive — wake detected, kiosk replay pending")
@@ -329,11 +331,10 @@ class HeartbeatService : Service() {
                     isFirstAfterWake = true
                 }
 
-                val state = playbackManager?.playbackState?.value
-                val isPlaying = state?.let { it == PlaybackState.PLAYING || it == PlaybackState.PAUSED } == true
-                val isPlaybackActive = state?.let {
-                    it == PlaybackState.LOADING || it == PlaybackState.PLAYING || it == PlaybackState.PAUSED
-                } == true
+                val state = playbackManager.playbackState.value
+                val isPlaying = state == PlaybackState.PLAYING || state == PlaybackState.PAUSED
+                val isPlaybackActive =
+                    state == PlaybackState.LOADING || state == PlaybackState.PLAYING || state == PlaybackState.PAUSED
 
                 val interval = when {
                     isPlaybackActive -> Constants.HEARTBEAT_PLAYBACK_MS
@@ -344,7 +345,7 @@ class HeartbeatService : Service() {
                 try {
                     // Update playback position (on Main thread — ExoPlayer requirement) before sending heartbeat
                     withContext(Dispatchers.Main) {
-                        playbackManager?.updatePosition()
+                        playbackManager.updatePosition()
                     }
 
                     val response = sendHeartbeat()
@@ -382,7 +383,7 @@ class HeartbeatService : Service() {
                             kioskArmedForWake = false
                         }
 
-                        if (response.pendingCommands.isNotEmpty() && ce != null && ss != null) {
+                        if (response.pendingCommands.isNotEmpty()) {
                             val token = ss.getDeviceToken()
                             if (token != null) {
                                 val suppressedCommands = suppressedCommandsForKioskWake(
@@ -407,7 +408,7 @@ class HeartbeatService : Service() {
 
                         // Transition finished → idle only after observing FINISHED on two consecutive ticks.
                         // This prevents a queued intro→main relaunch from being torn down during the handoff.
-                        if (pm?.playbackState?.value == PlaybackState.FINISHED) {
+                        if (pm.playbackState.value == PlaybackState.FINISHED) {
                             if (finishedStateObserved) {
                                 withContext(Dispatchers.Main) {
                                     pm.stop()
@@ -422,7 +423,7 @@ class HeartbeatService : Service() {
                         Log.d(TAG, "Heartbeat response: realtime_enabled=${response.realtimeEnabled}, realtimeActive=$realtimeActive")
                         if (shouldReconnectRealtime(response.realtimeEnabled, realtimeActive, interactive)) {
                             Log.i(TAG, "realtime_enabled=true but not connected — attempting Realtime connect")
-                            realtimeManager?.let { rm ->
+                            realtimeManager.let { rm ->
                                 scope.launch { rm.connect() }
                             }
                         }
@@ -435,7 +436,7 @@ class HeartbeatService : Service() {
                 } catch (e: AuthException) {
                     Log.e(TAG, "Auth failure — token revoked")
                     _authFailure.emit(Unit)
-                    secureStorage?.clearAll()
+                    secureStorage.clearAll()
                     break  // stop heartbeating with revoked token
                 } catch (e: Exception) {
                     Log.w(TAG, "Heartbeat failed: ${e.message}")
@@ -449,13 +450,13 @@ class HeartbeatService : Service() {
     }
 
     private suspend fun sendHeartbeat(): HeartbeatResponse? {
-        val api = apiService ?: return null
-        val ss = secureStorage ?: return null
-        val pm = playbackManager ?: return null
+        val api = apiService
+        val ss = secureStorage
+        val pm = playbackManager
 
         val deviceToken = ss.getDeviceToken() ?: return null
 
-        val battery = getBatteryInfo()
+        val battery = PoeticsApp.instance.batteryInfoProvider.getBatteryInfo()
         val state = pm.playbackState.value
         val subtitleTracks = when {
             !pm.currentVideoFileName.value.isNullOrBlank() -> pm.reportableSubtitleTracks(pm.currentVideoFileName.value)
@@ -491,9 +492,9 @@ class HeartbeatService : Service() {
     }
 
     private suspend fun updateIdleLobbyStatus() {
-        val ss = secureStorage ?: return
+        val ss = secureStorage
         val podId = ss.getPodId()
-        val connectionStatus = when (realtimeManager?.connectionState?.value ?: ConnectionState.DISCONNECTED) {
+        val connectionStatus = when (realtimeManager.connectionState.value) {
             ConnectionState.CONNECTED -> "Live connected"
             ConnectionState.CONNECTING -> "Connecting"
             ConnectionState.DISCONNECTED, ConnectionState.UNAVAILABLE -> "Polling mode"
@@ -520,8 +521,8 @@ class HeartbeatService : Service() {
      */
     private fun startImmediateHeartbeatOnStateChange() {
         immediateHeartbeatJob?.cancel()
-        immediateHeartbeatJob = playbackManager?.playbackState
-            ?.filter {
+        immediateHeartbeatJob = playbackManager.playbackState
+            .filter {
                 it == PlaybackState.LOADING ||
                         it == PlaybackState.PLAYING ||
                         it == PlaybackState.PAUSED ||
@@ -529,43 +530,43 @@ class HeartbeatService : Service() {
                         it == PlaybackState.IDLE ||
                         it == PlaybackState.ERROR
             }
-            ?.onEach {
+            .onEach {
                 Log.i(TAG, "Playback → ${it.wireValue} — sending immediate heartbeat")
                 try {
                     withContext(Dispatchers.Main) {
-                        playbackManager?.updatePosition()
+                        playbackManager.updatePosition()
                     }
                     sendHeartbeat()
                 } catch (e: Exception) {
                     Log.w(TAG, "Immediate heartbeat failed: ${e.message}")
                 }
             }
-            ?.launchIn(scope)
+            .launchIn(scope)
     }
 
     private fun startImmediateHeartbeatOnConnectionChange() {
         connectionHeartbeatJob?.cancel()
-        connectionHeartbeatJob = realtimeManager?.connectionState
-            ?.onEach { state ->
+        connectionHeartbeatJob = realtimeManager.connectionState
+            .onEach { state ->
                 Log.i(TAG, "Connection → ${state.name.lowercase()} — sending immediate heartbeat")
                 updateIdleLobbyStatus()
                 try {
                     withContext(Dispatchers.Main) {
-                        playbackManager?.updatePosition()
+                        playbackManager.updatePosition()
                     }
                     sendHeartbeat()
                 } catch (e: Exception) {
                     Log.w(TAG, "Immediate connection heartbeat failed: ${e.message}")
                 }
             }
-            ?.launchIn(scope)
+            .launchIn(scope)
     }
 
     // ── Kiosk auto-play ─────────────────────────────────────
 
     private fun handleKioskWake(kiosk: KioskConfig): Boolean {
         if (!kiosk.enabled) return false
-        val pm = playbackManager ?: return false
+        val pm = playbackManager
 
         val videoFileName = kiosk.videoFileName ?: return false
         val experienceId = kiosk.experienceId ?: return false
@@ -592,7 +593,19 @@ class HeartbeatService : Service() {
 
     private fun isDeviceInteractive(): Boolean {
         val powerManager = getSystemService(POWER_SERVICE) as? PowerManager
-        return powerManager?.isInteractive ?: screenOn
+        if (powerManager?.isInteractive == true) return true
+
+        // On Quest, PowerManager.isInteractive is always false during VR
+        // sessions because the 2D display is off. Check if a VR activity
+        // process (:lobby or :vr) is running — if so, the user is wearing
+        // the headset and we should treat the device as interactive.
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val vrProcessRunning = am?.runningAppProcesses?.any { proc ->
+            proc.processName == "${packageName}:lobby" || proc.processName == "${packageName}:vr"
+        } == true
+        if (vrProcessRunning) return true
+
+        return screenOn
     }
 
     private fun commandsForThisHeartbeat(
@@ -610,27 +623,6 @@ class HeartbeatService : Service() {
         if (!kioskWasPrioritized) return emptyList()
         return commands.filter { command -> shouldSuppressCommandForKioskWake(command.command) }
     }
-
-    // ── Battery info ────────────────────────────────────────
-
-    private fun getBatteryInfo(): BatteryInfo {
-        val batteryManager = getSystemService(BATTERY_SERVICE) as? BatteryManager
-        val percent = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        val isCharging = batteryManager?.isCharging
-
-        // Temperature: BatteryManager doesn't directly expose it.
-        // We use a sticky broadcast for more complete info.
-        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val tempRaw = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
-        val tempCelsius = if (tempRaw > 0) tempRaw / 10f else null
-
-        return BatteryInfo(
-            percent = if (percent != null && percent in 1..100) percent else null,
-            isCharging = isCharging,
-            temperatureCelsius = tempCelsius,
-        )
-    }
-
     // ── Notification ────────────────────────────────────────
 
     private fun createNotificationChannel() {
@@ -655,9 +647,3 @@ class HeartbeatService : Service() {
             .build()
     }
 }
-
-private data class BatteryInfo(
-    val percent: Int?,
-    val isCharging: Boolean?,
-    val temperatureCelsius: Float?,
-)
