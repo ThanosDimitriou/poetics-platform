@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+.env
+.env.local
+.env.*.local
+!.env.example
+.pnpm-store/
+apps/headset-android/.gradle/
+apps/headset-android/**/build/
+apps/headset-android/local.properties
+supabase/.temp/
+supabase/.branches/
+.agents/
+skills-lock.json

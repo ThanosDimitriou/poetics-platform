@@ -1,0 +1,32 @@
+name: Dashboard CI
+
+on:
+  push:
+    paths:
+      - 'apps/dashboard/**'
+      - 'packages/contracts/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/dashboard-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/dashboard/**'
+      - 'packages/contracts/**'
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @poetics/dashboard lint
+      - run: pnpm --filter @poetics/dashboard typecheck
+      - run: pnpm --filter @poetics/dashboard test
+      - run: pnpm --filter @poetics/dashboard build

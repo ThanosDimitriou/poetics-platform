@@ -1,0 +1,9 @@
+{
+  "device_id": "11111111-1111-1111-1111-111111111111",
+  "pod_id": "33333333-3333-3333-3333-333333333333",
+  "playback_state": "idle",
+  "battery_percent": 82,
+  "updated_at": "2026-06-17T12:00:00Z",
+  "boot_id": "boot-1",
+  "telemetry_seq": 12
+}

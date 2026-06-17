@@ -1,0 +1,2 @@
+-keep class kotlinx.serialization.** { *; }
+-dontwarn io.github.jan.supabase.**

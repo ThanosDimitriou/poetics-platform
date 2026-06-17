@@ -1,0 +1,21 @@
+name: Supabase CI
+
+on:
+  push:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/supabase-ci.yml'
+  pull_request:
+    paths:
+      - 'supabase/**'
+
+jobs:
+  supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+      - run: supabase --version
+      - run: test -f supabase/config.toml
+      - run: ls supabase/migrations/*.sql
+      - run: ls supabase/functions/*/index.ts

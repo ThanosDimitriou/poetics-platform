@@ -1,0 +1,13 @@
+{
+  "id": "55555555-5555-5555-5555-555555555555",
+  "device_id": "11111111-1111-1111-1111-111111111111",
+  "command": "launch",
+  "payload": {
+    "experience_id": "44444444-4444-4444-4444-444444444444",
+    "video_file_name": "everest_360.mp4",
+    "intro_video_file_names": ["intro_360.mp4"]
+  },
+  "requested_at": "2026-06-17T12:00:00Z",
+  "expires_at": "2026-06-17T12:00:45Z",
+  "status": "queued"
+}

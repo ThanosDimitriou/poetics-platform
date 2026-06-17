@@ -1,0 +1,19 @@
+{
+  "device_id": "11111111-1111-1111-1111-111111111111",
+  "pod_id": "33333333-3333-3333-3333-333333333333",
+  "playback_state": "playing",
+  "playback_position_seconds": 128,
+  "playback_duration_seconds": 900,
+  "playback_position_ms": 128000,
+  "playback_duration_ms": 900000,
+  "current_experience_id": "44444444-4444-4444-4444-444444444444",
+  "battery_percent": 78,
+  "is_charging": false,
+  "temperature_celsius": 37.4,
+  "subtitle_tracks": ["en", "fr"],
+  "heartbeat_at": "2026-06-17T12:00:00Z",
+  "boot_id": "boot-1",
+  "telemetry_seq": 42,
+  "device_monotonic_ms": 882003,
+  "received_at": "2026-06-17T12:00:01Z"
+}

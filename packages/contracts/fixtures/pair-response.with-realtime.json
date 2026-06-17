@@ -1,0 +1,13 @@
+{
+  "device_id": "11111111-1111-1111-1111-111111111111",
+  "organization_id": "22222222-2222-2222-2222-222222222222",
+  "pod_id": "33333333-3333-3333-3333-333333333333",
+  "device_token": "device_token_example",
+  "realtime": {
+    "access_token": "access_token_example",
+    "refresh_token": "refresh_token_example",
+    "expires_at": 1893456000,
+    "expires_in": 3600,
+    "topic": "pods:22222222-2222-2222-2222-222222222222"
+  }
+}
