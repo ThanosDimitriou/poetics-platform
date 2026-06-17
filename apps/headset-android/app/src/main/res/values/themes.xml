@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base theme -->
+    <style name="Theme.PoeticsPlayer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorBackground">#09090C</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#00000000</item>
+        <item name="android:windowBackground">#09090C</item>
+    </style>
+
+    <!-- Fullscreen immersive theme for the main activity -->
+    <style name="Theme.PoeticsPlayer.Fullscreen" parent="Theme.PoeticsPlayer">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:immersive">true</item>
+    </style>
+
+</resources>

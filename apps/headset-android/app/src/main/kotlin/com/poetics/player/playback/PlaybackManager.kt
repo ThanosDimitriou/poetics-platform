@@ -1,95 +1,408 @@
 package com.poetics.player.playback
 
 import android.content.Context
-import androidx.media3.common.MediaItem
+import android.content.Intent
+import android.os.PowerManager
+import android.util.Log
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import com.poetics.player.Constants
+import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.realtime.PlaybackStateSource
+import com.poetics.player.service.HeartbeatService
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * Manages ExoPlayer lifecycle and exposes playback state as Kotlin Flows.
+ *
+ * Core rules from the spec:
+ *   - Play video files directly from VIDEO_DIR (no copying to temp/app-private).
+ *   - Fullscreen, non-looping.
+ *   - If another experience is playing when a new launch arrives, stop it first.
+ *   - On natural end → "finished" for one heartbeat tick → "idle".
+ *   - Apply per-pod subtitle preferences from launch and kiosk payloads.
+ */
+class PlaybackManager(
+    context: Context,
+    private val videoDir: File = File(Constants.VIDEO_DIR),
+    private val videoFormatResolver: VideoFormatResolver = CachedVideoFormatResolver.create(context),
+) : PlaybackStateSource {
+
+    private val appContext = context.applicationContext
+
+    private var player: ExoPlayer? = null
+
+    // ── Observable state ────────────────────────────────────
+
+    private val _playbackState = MutableStateFlow(PlaybackState.IDLE)
+    override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+
+    private val _positionSeconds = MutableStateFlow(0)
+    override val positionSeconds: StateFlow<Int> = _positionSeconds.asStateFlow()
+
+    private val _durationSeconds = MutableStateFlow(0)
+    override val durationSeconds: StateFlow<Int> = _durationSeconds.asStateFlow()
+
+    private val _currentExperienceId = MutableStateFlow<String?>(null)
+    override val currentExperienceId: StateFlow<String?> = _currentExperienceId.asStateFlow()
+
+    private val _currentVideoFileName = MutableStateFlow<String?>(null)
+    val currentVideoFileName: StateFlow<String?> = _currentVideoFileName.asStateFlow()
+
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private val _videoType = MutableStateFlow(VideoType.FLAT)
+    val videoType: StateFlow<VideoType> = _videoType.asStateFlow()
+
+    private val _videoFormat = MutableStateFlow(VideoFormat.FLAT_2D)
+    val videoFormat: StateFlow<VideoFormat> = _videoFormat.asStateFlow()
+
+    // Timestamp when we launched the immersive 360° activity, used for grace period
+    private var vrLaunchTimeMs: Long = 0L
+    // Grace period before treating a missing bridge file as a crash (VR activity needs time to boot)
+    private val VR_LAUNCH_GRACE_MS = 15_000L
+
+    /**
+     * True while MainActivity is transitioning to ImmersivePlaybackActivity.
+     * Prevents MainActivity.onPause() from misidentifying the VR switch as a headset sleep.
+     * Reset to false in stop().
+     */
+    var isLaunchingImmersive: Boolean = false
+        private set
+
+    private var currentSubtitlePreferences: SubtitlePreferences = SubtitlePreferences()
+
+    // ── Player access (for UI binding) ──────────────────────
+
+    fun getPlayer(): ExoPlayer? = player
+
+    override fun reportableSubtitleTracks(): List<String> {
+        return reportableSubtitleTracks(currentVideoFileName.value)
+    }
+
+    fun reportableSubtitleTracks(videoFileName: String?): List<String> {
+        return if (!videoFileName.isNullOrBlank()) {
+            val forVideo = SubtitleResolver.reportableTracksForVideo(videoFileName, videoDir)
+            if (forVideo.isNotEmpty()) forVideo else SubtitleResolver.reportableTracks(videoDir)
+        } else {
+            SubtitleResolver.reportableTracks(videoDir)
+        }
+    }
+
+    // ── Playback control ────────────────────────────────────
+
+    /**
+     * Start playing a video file from VIDEO_DIR.
+     *
+     * @param videoFileName e.g. "echoes_of_the_deep.mp4"
+     * @param experienceId  the UUID to echo back in heartbeats
+     * @param subtitlePreferences subtitle toggle/language from the dashboard contract
+     * @return true if playback started, false if the file was not found
+     */
+    fun play(
+        videoFileName: String,
+        experienceId: String,
+        subtitlePreferences: SubtitlePreferences = SubtitlePreferences(),
+        introVideoFileNames: List<String> = emptyList(),
+    ): Boolean {
+        Log.i(TAG, "play() videoFileName=$videoFileName experienceId=$experienceId")
+        IdleLobbyBridge.terminateLobbyProcessIfRunning(appContext)
+        IdleLobbyBridge.requestClose(appContext)
+        currentSubtitlePreferences = subtitlePreferences
+
+        // Check file exists
+        val videoFile = File(videoDir, videoFileName)
+        if (!videoFile.exists()) {
+            Log.e(TAG, "Video not found: $videoFileName")
+            _errorMessage.value = "Video not found: $videoFileName"
+            _playbackState.value = PlaybackState.ERROR
+            return false
+        }
+
+        val resolvedFormat = videoFormatResolver.resolve(videoFile)
+        val detectedFormat = resolvedFormat.format
+        val detectedType = detectedFormat.videoType
+        Log.i(
+            TAG,
+            "Resolved video format via ${resolvedFormat.source.logLabel}: $detectedFormat ($detectedType) for $videoFileName",
+        )
+
+        // Stop any current playback first
+        val wasReplacingImmersive = stopForReplacement()
+        _videoFormat.value = detectedFormat
+        _videoType.value = detectedType
+
+        if (detectedFormat.usesImmersiveActivity) {
+            val immersiveQueue = buildImmersiveQueue(videoFileName, introVideoFileNames)
+            val firstImmersiveVideoFileName = immersiveQueue.firstOrNull() ?: videoFileName
+            val firstImmersiveFormat = videoFormatResolver.resolve(File(videoDir, firstImmersiveVideoFileName)).format
+            Log.i(
+                TAG,
+                "Launching immersive activity for first=$firstImmersiveVideoFileName main=$videoFileName queue=$immersiveQueue with $firstImmersiveFormat",
+            )
+            if (!wasReplacingImmersive) {
+                VrPlaybackBridge.clear(appContext)
+            }
+            wakeForPlaybackLaunch()
+            HeartbeatService.immersiveLaunchInProgress = true
+            val intent = Intent().apply {
+                setClassName(appContext, "com.poetics.player.ui.ImmersivePlaybackActivity")
+                putExtra("video_file_name", firstImmersiveVideoFileName)
+                putExtra("experience_id", experienceId)
+                putStringArrayListExtra(
+                    com.poetics.player.ui.ImmersivePlaybackActivity.EXTRA_PLAYBACK_QUEUE_REMAINING,
+                    ArrayList(immersiveQueue.drop(1)),
+                )
+                putExtra(com.poetics.player.ui.ImmersivePlaybackActivity.EXTRA_SUBTITLE_ENABLED, subtitlePreferences.enabled)
+                putExtra(com.poetics.player.ui.ImmersivePlaybackActivity.EXTRA_SUBTITLE_LANGUAGE, subtitlePreferences.language)
+                putExtra(VideoFormat.EXTRA_PROJECTION, firstImmersiveFormat.projection.name)
+                putExtra(VideoFormat.EXTRA_STEREO_MODE, firstImmersiveFormat.stereoMode.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            _currentExperienceId.value = experienceId
+            _currentVideoFileName.value = videoFileName
+            _playbackState.value = PlaybackState.LOADING
+            _errorMessage.value = null
+            vrLaunchTimeMs = System.currentTimeMillis()
+            isLaunchingImmersive = true   // suppress onPause kiosk trigger during VR switch
+            appContext.startActivity(intent)
+            return true
+        }
+
+        // For flat videos, use the embedded ExoPlayer
+        wakeForPlaybackLaunch()
+        val exo = player ?: ExoPlayer.Builder(appContext).build().also {
+            player = it
+            attachListener(it)
+        }
+
+        val preparedSubtitles = SubtitleResolver.preparePlayback(videoFileName, subtitlePreferences, videoDir)
+
+        // Configure and start
+        exo.repeatMode = Player.REPEAT_MODE_OFF
+        SubtitleTrackSelector.apply(exo, currentSubtitlePreferences)
+        exo.setMediaItem(preparedSubtitles.mediaItem, 0L)
+        exo.playWhenReady = true
+        exo.prepare()
+
+        _currentExperienceId.value = experienceId
+        _currentVideoFileName.value = videoFileName
+        _playbackState.value = PlaybackState.LOADING
+        _errorMessage.value = null
+
+        return true
+    }
+
+    private fun buildImmersiveQueue(
+        mainVideoFileName: String,
+        introVideoFileNames: List<String>,
+    ): List<String> {
+        val queue = mutableListOf<String>()
+        introVideoFileNames.forEach { introVideoFileName ->
+            val introVideoFile = File(videoDir, introVideoFileName)
+            if (!introVideoFile.exists()) {
+                Log.w(TAG, "Intro video missing, skipping before immersive launch: ${introVideoFile.absolutePath}")
+                return@forEach
+            }
+            queue += introVideoFileName
+        }
+        queue += mainVideoFileName
+        return queue
+    }
+
+    /** Stop playback and return to idle (§3 "stop" command). */
+    fun stop() {
+        Log.i(TAG, "stop()")
+        isLaunchingImmersive = false  // clear flag — VR activity is done or stopping
+        // For 360° videos, send stop command via cross-process bridge.
+        // Do NOT call VrPlaybackBridge.clear() here — the command file must stay
+        // until the VR process's positionUpdater reads it (up to 500ms poll interval).
+        // The VR activity clears the bridge in its own onDestroy().
+        if (_videoFormat.value.usesImmersiveActivity) {
+            VrPlaybackBridge.writeCommand(appContext, "stop")
+        }
+        stopInternal()
+        _playbackState.value = PlaybackState.IDLE
+        _currentExperienceId.value = null
+        _currentVideoFileName.value = null
+        currentSubtitlePreferences = SubtitlePreferences()
+        _positionSeconds.value = 0
+        _durationSeconds.value = 0
+        _videoFormat.value = VideoFormat.FLAT_2D
+        _videoType.value = VideoType.FLAT
+        vrLaunchTimeMs = 0L
+        HeartbeatService.immersiveLaunchInProgress = false
+        // Bridge cleared by VR process onDestroy — don't clear here for 360°
+    }
+
+    /** Pause the current video (§3 "pause" command). */
+    fun pause(): Boolean {
+        // For 360° videos, send pause command via cross-process bridge
+        if (_videoFormat.value.usesImmersiveActivity) {
+            if (_playbackState.value != PlaybackState.PLAYING) return false
+            VrPlaybackBridge.writeCommand(appContext, "pause")
+            // State will be updated when the VR process reads the command and updates the bridge
+            return true
+        }
+
+        val exo = player ?: return false
+        if (!exo.isPlaying && _playbackState.value != PlaybackState.PLAYING) return false
+        exo.pause()
+        _playbackState.value = PlaybackState.PAUSED
+        return true
+    }
+
+    /** Update position — called periodically by the heartbeat or a ticker. */
+    override fun updatePosition() {
+        // For 360° videos, read position and state from the cross-process bridge file
+        if (_videoFormat.value.usesImmersiveActivity) {
+            val bridgeData = VrPlaybackBridge.readPosition(appContext)
+            if (bridgeData != null) {
+                if (bridgeData.state == PlaybackState.PLAYING ||
+                    bridgeData.state == PlaybackState.PAUSED ||
+                    bridgeData.state == PlaybackState.ERROR
+                ) {
+                    isLaunchingImmersive = false
+                    HeartbeatService.immersiveLaunchInProgress = false
+                }
+                _positionSeconds.value = bridgeData.positionSeconds
+                _durationSeconds.value = bridgeData.durationSeconds
+                if (_playbackState.value != bridgeData.state) {
+                    Log.i(TAG, "VR playback state changed: ${_playbackState.value} -> ${bridgeData.state}")
+                    _playbackState.value = bridgeData.state
+                }
+            } else {
+                // Bridge file is missing or stale. If we think we're playing/paused, the VR activity may have exited/crashed.
+                // But give the VR activity a grace period to boot up before assuming it's dead.
+                val elapsed = System.currentTimeMillis() - vrLaunchTimeMs
+                if ((_playbackState.value == PlaybackState.PLAYING || _playbackState.value == PlaybackState.PAUSED)
+                    && elapsed > VR_LAUNCH_GRACE_MS) {
+                    Log.i(TAG, "VR playback bridge file missing or stale after ${elapsed}ms. Transitioning to IDLE.")
+                    stop()
+                } else {
+                    Log.d(TAG, "VR bridge not ready yet (${elapsed}ms since launch, grace=${VR_LAUNCH_GRACE_MS}ms)")
+                }
+            }
+            return
+        }
+
+        // For flat videos, read directly from the local ExoPlayer
+        val exo = player ?: return
+        if (exo.duration > 0) {
+            _positionSeconds.value = (exo.currentPosition / 1000).toInt()
+            _durationSeconds.value = (exo.duration / 1000).toInt()
+        }
+    }
+
+    /** Release the player entirely (call on app shutdown). */
+    fun release() {
+        player?.release()
+        player = null
+        currentSubtitlePreferences = SubtitlePreferences()
+        _playbackState.value = PlaybackState.IDLE
+    }
+
+    // ── Internal ────────────────────────────────────────────
+
+    private fun stopInternal() {
+        player?.let {
+            it.stop()
+            it.clearMediaItems()
+        }
+    }
+
+    private fun stopForReplacement(): Boolean {
+        val wasImmersive = _videoFormat.value.usesImmersiveActivity
+        if (_videoFormat.value.usesImmersiveActivity) {
+            VrPlaybackBridge.writeCommand(appContext, "stop")
+        }
+        stopInternal()
+        isLaunchingImmersive = false
+        HeartbeatService.immersiveLaunchInProgress = false
+        return wasImmersive
+    }
+
+    private fun attachListener(exo: ExoPlayer) {
+        exo.addListener(object : Player.Listener {
+
+            override fun onTracksChanged(tracks: Tracks) {
+                SubtitleTrackSelector.apply(exo, currentSubtitlePreferences, tracks)
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                when (state) {
+                    Player.STATE_BUFFERING -> {
+                        _playbackState.value = PlaybackState.LOADING
+                    }
+                    Player.STATE_READY -> {
+                        if (exo.playWhenReady) {
+                            _playbackState.value = PlaybackState.PLAYING
+                            // Capture real duration once decoder reports it
+                            if (exo.duration > 0) {
+                                _durationSeconds.value = (exo.duration / 1000).toInt()
+                            }
+                        }
+                    }
+                    Player.STATE_ENDED -> {
+                        Log.i(TAG, "Video ended naturally")
+                        _playbackState.value = PlaybackState.FINISHED
+                        // Caller (HeartbeatService) will flip to IDLE after one heartbeat tick
+                    }
+                    Player.STATE_IDLE -> {
+                        // Only set IDLE if we're not in a transient state
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    _playbackState.value = PlaybackState.PLAYING
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.e(TAG, "Player error: ${error.message}", error)
+                _playbackState.value = PlaybackState.ERROR
+                _errorMessage.value = error.message ?: "Unknown playback error"
+            }
+        })
+    }
+
+    private fun wakeForPlaybackLaunch() {
+        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        if (powerManager.isInteractive) return
+
+        @Suppress("DEPRECATION")
+        val wakeLock = powerManager.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "${appContext.packageName}:playback-launch",
+        )
+        runCatching {
+            wakeLock.acquire(5_000L)
+            Log.i(TAG, "Acquired wake lock to wake display for playback launch")
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to acquire playback launch wake lock", error)
+        }
+    }
+
+    companion object {
+        const val EXTRA_INTRO_VIDEO_FILE_NAMES = "intro_video_file_names"
+        private const val TAG = "PlaybackManager"
+    }
+}
+
+/** Playback states matching the spec's enum for `playback_state`. */
 enum class PlaybackState(val wireValue: String) {
     IDLE("idle"),
     LOADING("loading"),
     PLAYING("playing"),
     PAUSED("paused"),
     FINISHED("finished"),
-    ERROR("error")
-}
-
-class PlaybackManager(context: Context) : PlaybackStateSource {
-    private val player = ExoPlayer.Builder(context).build()
-    private val _playbackState = MutableStateFlow(PlaybackState.IDLE)
-    private val _positionSeconds = MutableStateFlow(0)
-    private val _durationSeconds = MutableStateFlow(0)
-    private val _positionMs = MutableStateFlow(0L)
-    private val _durationMs = MutableStateFlow(0L)
-    private val _currentExperienceId = MutableStateFlow<String?>(null)
-    private val telemetrySequence = AtomicLong(0L)
-
-    override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
-    override val positionSeconds: StateFlow<Int> = _positionSeconds.asStateFlow()
-    override val durationSeconds: StateFlow<Int> = _durationSeconds.asStateFlow()
-    override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
-    override val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
-    override val currentExperienceId: StateFlow<String?> = _currentExperienceId.asStateFlow()
-    override val bootId: String = UUID.randomUUID().toString()
-
-    init {
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                _playbackState.value = when (state) {
-                    Player.STATE_BUFFERING -> PlaybackState.LOADING
-                    Player.STATE_READY -> if (player.isPlaying) PlaybackState.PLAYING else PlaybackState.PAUSED
-                    Player.STATE_ENDED -> PlaybackState.FINISHED
-                    else -> PlaybackState.IDLE
-                }
-                updatePosition()
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _playbackState.value = if (isPlaying) PlaybackState.PLAYING else PlaybackState.PAUSED
-                updatePosition()
-            }
-        })
-    }
-
-    fun launch(mediaUrl: String, experienceId: String?) {
-        _currentExperienceId.value = experienceId
-        _playbackState.value = PlaybackState.LOADING
-        player.setMediaItem(MediaItem.fromUri(mediaUrl))
-        player.prepare()
-        player.playWhenReady = true
-    }
-
-    fun pause() {
-        player.pause()
-        _playbackState.value = PlaybackState.PAUSED
-    }
-
-    fun stop() {
-        player.stop()
-        _currentExperienceId.value = null
-        _positionSeconds.value = 0
-        _durationSeconds.value = 0
-        _positionMs.value = 0L
-        _durationMs.value = 0L
-        _playbackState.value = PlaybackState.IDLE
-    }
-
-    override fun updatePosition() {
-        val currentPositionMs = player.currentPosition.coerceAtLeast(0L)
-        val resolvedDurationMs = (player.duration.takeIf { it > 0 } ?: 0L).coerceAtLeast(0L)
-        _positionMs.value = currentPositionMs
-        _durationMs.value = resolvedDurationMs
-        _positionSeconds.value = (currentPositionMs / 1000L).toInt().coerceAtLeast(0)
-        _durationSeconds.value = (resolvedDurationMs / 1000L).toInt().coerceAtLeast(0)
-    }
-
-    override fun nextTelemetrySeq(): Long = telemetrySequence.incrementAndGet()
-
-    override fun reportableSubtitleTracks(): List<String> = emptyList()
+    ERROR("error"),
 }

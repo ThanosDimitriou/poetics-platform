@@ -3,61 +3,37 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-}
-
-fun Project.stringProperty(name: String, fallback: String): String {
-    return findProperty(name)?.toString() ?: fallback
+    alias(libs.plugins.meta.spatial.plugin)
 }
 
 android {
     namespace = "com.poetics.player"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.poetics.player"
         minSdk = 32
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    flavorDimensions += "environment"
-    productFlavors {
-        create("local") {
-            dimension = "environment"
-            buildConfigField("String", "SUPABASE_URL", "\"${project.stringProperty("POETICS_SUPABASE_URL_LOCAL", "https://local.supabase.test")}\"")
-            buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.stringProperty("POETICS_SUPABASE_KEY_LOCAL", "sb_publishable_local_replace_me")}\"")
-        }
-        create("staging") {
-            dimension = "environment"
-            buildConfigField("String", "SUPABASE_URL", "\"${project.stringProperty("POETICS_SUPABASE_URL_STAGING", "https://staging.supabase.test")}\"")
-            buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.stringProperty("POETICS_SUPABASE_KEY_STAGING", "sb_publishable_staging_replace_me")}\"")
-        }
-        create("prod") {
-            dimension = "environment"
-            buildConfigField("String", "SUPABASE_URL", "\"${project.stringProperty("POETICS_SUPABASE_URL_PROD", "https://prod.supabase.test")}\"")
-            buildConfigField("String", "SUPABASE_ANON_KEY", "\"${project.stringProperty("POETICS_SUPABASE_KEY_PROD", "sb_publishable_prod_replace_me")}\"")
-        }
+        versionCode = 2
+        versionName = "1.1.0"
+        manifestPlaceholders["appLabel"] = "Poetics Player"
     }
 
     buildTypes {
-        debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
-        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
-    }
-
-    buildFeatures {
-        compose = true
-        buildConfig = true
+        debug {
+            applicationIdSuffix = ".lobby"
+            isMinifyEnabled = false
+            manifestPlaceholders["appLabel"] = "Poetics Player Lobby"
+            versionNameSuffix = "-lobby"
+        }
     }
 
     compileOptions {
@@ -65,8 +41,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -78,42 +56,83 @@ android {
     testOptions {
         unitTests.all {
             it.useJUnitPlatform()
+            it.maxHeapSize = "1g"
+        }
+        unitTests {
+            isReturnDefaultValues = true
         }
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
-    implementation(platform(libs.compose.bom))
+    // Compose BOM
+    val composeBom = platform(libs.compose.bom)
+    implementation(composeBom)
     implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
     debugImplementation(libs.compose.ui.tooling)
 
+    // AndroidX
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
+
+    // Lifecycle
     implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.service)
+
+    // Navigation
     implementation(libs.navigation.compose)
 
+    // Media3 / ExoPlayer
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.media3.common)
 
-    implementation(platform(libs.supabase.bom))
+    // Supabase
+    val supabaseBom = platform(libs.supabase.bom)
+    implementation(supabaseBom)
     implementation(libs.supabase.auth)
     implementation(libs.supabase.realtime)
     implementation(libs.supabase.functions)
 
+    // Ktor (HTTP engine for Supabase client)
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.json)
+
+    // Kotlin Serialization
     implementation(libs.serialization.json)
 
+    // Coroutines
     implementation(libs.coroutines.core)
     implementation(libs.coroutines.android)
+
+    // DataStore
     implementation(libs.datastore.preferences)
+
+    // Tink (encryption for secure storage)
     implementation(libs.tink.android)
 
+    // Meta Spatial SDK (immersive 360° video)
+    implementation(libs.meta.spatial.sdk)
+    implementation(libs.meta.spatial.sdk.toolkit)
+    implementation(libs.meta.spatial.sdk.vr)
+
+    // Testing
     testImplementation(libs.junit5.api)
     testRuntimeOnly(libs.junit5.engine)
+    testImplementation(libs.mockk)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.turbine)
 }

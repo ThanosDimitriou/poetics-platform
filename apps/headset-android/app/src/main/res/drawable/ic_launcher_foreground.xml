@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Adaptive icon foreground — Poetics "P" lettermark -->
+    <path
+        android:pathData="M34,28 L34,80 L44,80 L44,60 L60,60 C69.94,60 78,51.94 78,42 C78,32.06 69.94,24 60,24 L34,24 Z M44,38 L60,38 C63.31,38 66,40.69 66,44 C66,47.31 63.31,50 60,50 L44,50 L44,38 Z"
+        android:fillColor="#6EA8FE" />
+</vector>

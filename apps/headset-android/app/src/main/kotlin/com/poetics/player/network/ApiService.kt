@@ -1,5 +1,6 @@
 package com.poetics.player.network
 
+import android.util.Log
 import com.poetics.player.Constants
 import com.poetics.player.network.models.AckRequest
 import com.poetics.player.network.models.HeartbeatRequest
@@ -22,7 +23,19 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
+/**
+ * HTTP service for the three Supabase Edge Function endpoints:
+ *   - POST /functions/v1/pair-device
+ *   - POST /functions/v1/device-heartbeat
+ *   - POST /functions/v1/device-ack-command
+ *
+ * Header contract (§0.1):
+ *   apikey: SUPABASE_ANON_KEY               (every request)
+ *   Authorization: Bearer <device_token>     (heartbeat + ack)
+ *   Authorization: Bearer <SUPABASE_ANON_KEY>(pair-device only)
+ */
 class ApiService {
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -39,36 +52,114 @@ class ApiService {
         }
     }
 
+    // ── Pairing ─────────────────────────────────────────────
+
+    /**
+     * Exchange a 6-digit pair code for a long-lived device token.
+     * Auth: Bearer <SUPABASE_ANON_KEY> (not the device_token).
+     *
+     * @throws PairException on 400 (invalid code) or 410 (expired code)
+     */
     suspend fun pairDevice(request: PairRequest): PairResponse {
+        Log.i(TAG, "pairDevice() url=${Constants.PAIR_URL}")
         val response: HttpResponse = httpClient.post(Constants.PAIR_URL) {
             header("Authorization", "Bearer ${Constants.SUPABASE_ANON_KEY}")
             setBody(request)
         }
+        Log.i(TAG, "pairDevice() status=${response.status}")
         return when (response.status) {
             HttpStatusCode.OK -> response.body()
-            else -> throw IllegalStateException("Pairing failed: ${response.status} ${response.bodyAsText()}")
+            HttpStatusCode.BadRequest -> throw PairException(
+                code = 400,
+                message = "Invalid or already-used pair code"
+            )
+            HttpStatusCode.NotFound -> {
+                val body = response.bodyAsText()
+                Log.w(TAG, "Pair returned 404: $body")
+                throw PairException(
+                    code = 404,
+                    message = "Pair code not found — check the code and try again"
+                )
+            }
+            HttpStatusCode.Gone -> throw PairException(
+                code = 410,
+                message = "Pair code expired (codes expire 10 min after generation)"
+            )
+            else -> {
+                val body = response.bodyAsText()
+                Log.w(TAG, "Pair returned ${response.status}: $body")
+                throw PairException(
+                    code = response.status.value,
+                    message = "Unexpected response (${response.status.value}): $body"
+                )
+            }
         }
     }
 
-    suspend fun sendHeartbeat(deviceToken: String, request: HeartbeatRequest): HeartbeatResponse {
+    // ── Heartbeat ───────────────────────────────────────────
+
+    /**
+     * Send telemetry every 5s while awake; returns any pending commands + kiosk config.
+     * Auth: Bearer <device_token>.
+     *
+     * @return HeartbeatResponse on success
+     * @throws AuthException on 401 (token revoked — caller must wipe + re-pair)
+     */
+    suspend fun sendHeartbeat(
+        deviceToken: String,
+        request: HeartbeatRequest,
+    ): HeartbeatResponse {
         val response: HttpResponse = httpClient.post(Constants.HEARTBEAT_URL) {
             header("Authorization", "Bearer $deviceToken")
             setBody(request)
         }
         return when (response.status) {
             HttpStatusCode.OK -> response.body()
-            HttpStatusCode.Unauthorized -> throw IllegalStateException("Device token rejected")
-            else -> throw IllegalStateException("Heartbeat failed: ${response.status} ${response.bodyAsText()}")
+            HttpStatusCode.Unauthorized -> throw AuthException("Device token rejected (401)")
+            else -> {
+                Log.w(TAG, "Heartbeat returned ${response.status}: ${response.bodyAsText()}")
+                throw NetworkException("Heartbeat failed: ${response.status}")
+            }
         }
     }
 
-    suspend fun ackCommand(deviceToken: String, request: AckRequest) {
+    // ── Command Ack ─────────────────────────────────────────
+
+    /**
+     * Acknowledge a command as executed ("ack") or failed ("failed" + error message).
+     * Auth: Bearer <device_token>.
+     */
+    suspend fun ackCommand(
+        deviceToken: String,
+        request: AckRequest,
+    ) {
         val response: HttpResponse = httpClient.post(Constants.ACK_URL) {
             header("Authorization", "Bearer $deviceToken")
             setBody(request)
         }
-        if (response.status != HttpStatusCode.OK && response.status != HttpStatusCode.Unauthorized) {
-            throw IllegalStateException("Ack failed: ${response.status} ${response.bodyAsText()}")
+        when (response.status) {
+            HttpStatusCode.OK -> { /* success */ }
+            HttpStatusCode.Unauthorized -> throw AuthException("Device token rejected (401)")
+            else -> Log.w(TAG, "Ack returned ${response.status}: ${response.bodyAsText()}")
         }
     }
+
+    fun close() {
+        httpClient.close()
+    }
+
+    companion object {
+        private const val TAG = "ApiService"
+    }
 }
+
+// ── Exceptions ──────────────────────────────────────────────
+
+/** 401 — device token revoked. Caller must wipe token and show pairing screen. */
+class AuthException(message: String) : Exception(message)
+
+/** 400/410 from pair-device. */
+class PairException(val code: Int, message: String) : Exception(message)
+
+/** Generic network / 5xx error. */
+class NetworkException(message: String) : Exception(message)

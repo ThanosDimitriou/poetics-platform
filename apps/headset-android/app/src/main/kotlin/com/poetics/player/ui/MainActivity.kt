@@ -1,110 +1,302 @@
 package com.poetics.player.ui
 
-import android.os.Build
+import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
-import com.poetics.player.command.CommandExecutor
-import com.poetics.player.data.SecureStorage
-import com.poetics.player.network.ApiService
-import com.poetics.player.network.models.PairRequest
-import com.poetics.player.playback.PlaybackManager
-import com.poetics.player.realtime.RealtimeManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.poetics.player.kiosk.KioskManager
+import com.poetics.player.playback.IdleLobbyBridge
+import com.poetics.player.playback.PlaybackState
+import com.poetics.player.playback.VideoType
+import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.service.HeartbeatService
-import kotlinx.coroutines.launch
+import com.poetics.player.ui.screens.AdminPanel
+import com.poetics.player.ui.screens.IdleScreen
+import com.poetics.player.ui.screens.PairingScreen
+import com.poetics.player.ui.screens.PlaybackScreen
+import com.poetics.player.ui.theme.PoeticsTheme
 
+/**
+ * Single activity for the Poetics VR Player.
+ * Fullscreen, landscape, single-task, immersive mode.
+ */
 class MainActivity : ComponentActivity() {
-    private lateinit var secureStorage: SecureStorage
-    private lateinit var apiService: ApiService
-    private lateinit var playbackManager: PlaybackManager
-    private lateinit var commandExecutor: CommandExecutor
-    private lateinit var realtimeManager: RealtimeManager
+
+    companion object {
+        private const val TAG = "MainActivity"
+    }
+
+    private lateinit var kioskManager: KioskManager
+    private var debugVideoLaunchPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        secureStorage = SecureStorage(this)
-        apiService = ApiService()
-        playbackManager = PlaybackManager(this)
-        commandExecutor = CommandExecutor(playbackManager, apiService, secureStorage)
-        realtimeManager = RealtimeManager(secureStorage, playbackManager, commandExecutor)
+        debugVideoLaunchPending = intent?.hasExtra("test_video") == true
+        enableEdgeToEdge()
+        hideSystemUI()
+        keepScreenOn()
+
+        kioskManager = KioskManager(this)
 
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    var pairCode by remember { mutableStateOf("") }
-                    var status by remember { mutableStateOf("Unpaired") }
+            PoeticsTheme {
+                val vm: MainViewModel = viewModel()
+                val screen by vm.currentScreen.collectAsState()
+                val showAdmin by vm.showAdminPanel.collectAsState()
+                val playbackState by vm.playbackState.collectAsState()
+                val videoType by vm.playbackManager.videoType.collectAsState()
+                val deviceId by vm.deviceId.collectAsState()
+                val podId by vm.podId.collectAsState()
+                val kioskConfig by vm.lastKiosk.collectAsState()
+                val realtimeState by vm.realtimeState.collectAsState()
+                val isPaired = deviceId != null
+                val hideIdleSurface = shouldHideIdleScreen(isPaired, showAdmin, playbackState)
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Text("Poetics headset scaffold", style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            "Pairing, heartbeat, command ack, Realtime session restore, and command broadcast are scaffolded here. Advanced kiosk and immersive behavior still need to be ported.",
-                            style = MaterialTheme.typography.bodyMedium,
+                SideEffect {
+                    updateIdleSurfaceVisibility(hideIdleSurface)
+                }
+
+                // Wire up HeartbeatService dependencies
+                HeartbeatService.playbackManager = vm.playbackManager
+                HeartbeatService.apiService = vm.apiService
+                HeartbeatService.commandExecutor = vm.commandExecutor
+                HeartbeatService.secureStorage = vm.secureStorage
+                HeartbeatService.realtimeManager = vm.realtimeManager
+
+                // Start heartbeat service once paired
+                if (screen != MainViewModel.Screen.PAIRING) {
+                    startHeartbeatService()
+                }
+
+                // Lock task during playback (kiosk lockdown §3.6)
+                when (playbackState) {
+                    PlaybackState.PLAYING, PlaybackState.LOADING -> {
+                        kioskManager.enterLockTask(this)
+                    }
+                    PlaybackState.IDLE, PlaybackState.FINISHED -> {
+                        kioskManager.exitLockTask(this)
+                    }
+                    else -> {}
+                }
+
+                // Screen routing
+                when (screen) {
+                    MainViewModel.Screen.PAIRING -> {
+                        PairingScreen(
+                            onPair = { code -> vm.pair(code) },
+                            isPairing = vm.isPairing.collectAsState().value,
+                            error = vm.pairingError.collectAsState().value,
                         )
-                        OutlinedTextField(
-                            value = pairCode,
-                            onValueChange = { pairCode = it.take(6) },
-                            label = { Text("Pair code") },
-                            modifier = Modifier.fillMaxWidth(),
+                    }
+                    MainViewModel.Screen.IDLE -> {
+                        if (!hideIdleSurface) {
+                            IdleScreen(
+                                podId = podId,
+                                kioskConfig = kioskConfig,
+                                realtimeState = realtimeState,
+                                onLongPressAdmin = { vm.showAdmin() },
+                            )
+                        }
+                    }
+                    MainViewModel.Screen.PLAYBACK -> {
+                        PlaybackScreen(
+                            player = vm.playbackManager.getPlayer(),
+                            videoType = videoType,
                         )
-                        Button(
-                            onClick = {
-                                lifecycleScope.launch {
-                                    status = "Pairing..."
-                                    runCatching {
-                                        val response = apiService.pairDevice(
-                                            PairRequest(
-                                                pairCode = pairCode,
-                                                serial = Build.SERIAL ?: Build.MODEL,
-                                                model = Build.MODEL,
-                                                firmwareVersion = Build.VERSION.RELEASE,
-                                            )
-                                        )
-                                        secureStorage.savePairing(response)
-                                        realtimeManager.connect()
-                                        HeartbeatService.start(this@MainActivity)
-                                    }.onSuccess {
-                                        status = "Paired and service started"
-                                    }.onFailure {
-                                        status = it.message ?: "Pairing failed"
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Pair device")
-                        }
-                        Button(
-                            onClick = { HeartbeatService.start(this@MainActivity) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Start heartbeat")
-                        }
-                        Text(status, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+
+                // Admin panel overlay
+                if (showAdmin) {
+                    AdminPanel(
+                        viewModel = vm,
+                        kioskManager = kioskManager,
+                        onDismiss = { vm.hideAdmin() },
+                    )
+                }
+
+                // Debug: handle test_video intent extras
+                // Usage: adb shell am start -n com.poetics.player/.ui.MainActivity --es test_video "test_360.mp4" --esa test_intro_videos "intro_360.mp4"
+                LaunchedEffect(Unit) {
+                    intent?.getStringExtra("pair_code")?.let { pairCode ->
+                        vm.pair(pairCode)
+                        intent?.removeExtra("pair_code")
+                    }
+
+                    intent?.getStringExtra("test_video")?.let { fileName ->
+                        val introVideoFileNames = intent?.getStringArrayExtra("test_intro_videos")?.toList().orEmpty()
+                        vm.debugTestPlay(fileName, introVideoFileNames)
+                        intent?.removeExtra("test_video")
+                        intent?.removeExtra("test_intro_videos")
+                        debugVideoLaunchPending = false
+                    }
+                }
+
+                LaunchedEffect(screen, showAdmin, playbackState, podId, realtimeState, kioskConfig) {
+                    if (screen == MainViewModel.Screen.IDLE) {
+                        IdleLobbyBridge.writeStatus(
+                            this@MainActivity,
+                            IdleLobbyBridge.LobbyStatus(
+                                podId = podId,
+                                connectionStatus = connectionStatusText(realtimeState),
+                                kioskExperienceName = kioskConfig?.takeIf { it.enabled }?.experienceName,
+                            ),
+                        )
+                        launchIdleLobbyIfNeeded(
+                            isPaired = isPaired,
+                            podId = podId,
+                            connectionStatus = connectionStatusText(realtimeState),
+                            kioskExperienceName = kioskConfig?.takeIf { it.enabled }?.experienceName,
+                            adminVisible = showAdmin,
+                            playbackState = playbackState,
+                        )
                     }
                 }
             }
         }
+    }
+
+    private fun launchIdleLobbyIfNeeded(
+        isPaired: Boolean,
+        podId: String?,
+        connectionStatus: String,
+        kioskExperienceName: String?,
+        adminVisible: Boolean,
+        playbackState: PlaybackState,
+    ) {
+        if (debugVideoLaunchPending || intent?.hasExtra("test_video") == true) {
+            Log.i(TAG, "Suppressing idle lobby launch: debug video launch pending")
+            return
+        }
+        val launchBlockReason = SpatialLobbyState.launchBlockReason(
+            isPaired = isPaired,
+            adminVisible = adminVisible,
+            playbackState = playbackState,
+        )
+        if (launchBlockReason != null) {
+            Log.i(TAG, "Suppressing idle lobby launch: $launchBlockReason")
+            return
+        }
+        if (IdleLobbyBridge.isLobbyProcessRunning(this)) {
+            Log.i(TAG, "Suppressing idle lobby launch: lobby process already running")
+            SpatialLobbyState.markFinished()
+            return
+        }
+
+        Log.i(TAG, "Launching spatial idle lobby")
+        SpatialLobbyState.markLaunchStarted()
+        IdleLobbyBridge.clearCloseRequest(this)
+        runCatching {
+            startActivity(
+                Intent(this, LobbyActivity::class.java).apply {
+                    putExtra(LobbyActivity.EXTRA_POD_ID, podId)
+                    putExtra(LobbyActivity.EXTRA_CONNECTION_STATUS, connectionStatus)
+                    putExtra(LobbyActivity.EXTRA_KIOSK_EXPERIENCE_NAME, kioskExperienceName)
+                }
+            )
+        }.onFailure { error ->
+            Log.e(TAG, "Failed to launch spatial idle lobby; staying on 2D idle fallback", error)
+            SpatialLobbyState.markFailed()
+        }
+    }
+
+    private fun connectionStatusText(realtimeState: ConnectionState): String {
+        return when (realtimeState) {
+            ConnectionState.CONNECTED -> "Live connected"
+            ConnectionState.CONNECTING -> "Connecting"
+            ConnectionState.DISCONNECTED, ConnectionState.UNAVAILABLE -> "Polling mode"
+        }
+    }
+
+    private fun shouldHideIdleScreen(
+        isPaired: Boolean,
+        adminVisible: Boolean,
+        playbackState: PlaybackState,
+    ): Boolean {
+        if (!SpatialLobbyState.spatialLobbyEnabled || !isPaired || adminVisible || playbackState != PlaybackState.IDLE) {
+            return false
+        }
+
+        return SpatialLobbyState.idleLobbyLaunchInProgress || IdleLobbyBridge.isLobbyProcessRunning(this)
+    }
+
+    private fun hideSystemUI() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    private fun keepScreenOn() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun updateIdleSurfaceVisibility(hideSurface: Boolean) {
+        window.setBackgroundDrawable(
+            ColorDrawable(
+                if (hideSurface) android.graphics.Color.TRANSPARENT else android.graphics.Color.parseColor("#09090C")
+            )
+        )
+        window.decorView.alpha = if (hideSurface) 0f else 1f
+    }
+
+    private fun startHeartbeatService() {
+        val intent = Intent(this, HeartbeatService::class.java)
+        startForegroundService(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (SpatialLobbyState.idleLobbyLaunchInProgress && !IdleLobbyBridge.isLobbyProcessRunning(this)) {
+            SpatialLobbyState.markFinished()
+        }
+        hideSystemUI()
+        // Signal HeartbeatService that we're awake — arms kiosk auto-play
+        HeartbeatService.onAppResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Only signal sleep if we're NOT transitioning to ImmersivePlaybackActivity.
+        // On Quest, launching the VR activity causes MainActivity.onPause() to fire —
+        // we must not treat that as a headset sleep and kill playback.
+        val vm = try {
+            androidx.lifecycle.ViewModelProvider(this)[MainViewModel::class.java]
+        } catch (_: Exception) { null }
+        val isIdleLobbyTransition = SpatialLobbyState.idleLobbyLaunchInProgress || IdleLobbyBridge.isLobbyProcessRunning(this)
+        if (
+            vm?.playbackManager?.isLaunchingImmersive != true &&
+            !HeartbeatService.immersiveLaunchInProgress &&
+            !isIdleLobbyTransition
+        ) {
+            HeartbeatService.onAppPause()
+        } else if (isIdleLobbyTransition) {
+            Log.i(TAG, "Ignoring MainActivity pause during idle lobby transition")
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isFinishing && IdleLobbyBridge.isLobbyProcessRunning(this)) {
+            Log.i(TAG, "Keeping MainActivity alive while spatial lobby owns idle")
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Don't stop the service — it's a foreground service that should survive activity death
     }
 }

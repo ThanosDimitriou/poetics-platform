@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Figtree font family for Poetics Pods branding.
+
+    IMPORTANT: This is a placeholder XML reference file.
+    You must drop the actual font files into this directory:
+      - figtree_light.ttf   (weight 300)
+      - figtree_medium.ttf  (weight 500)
+
+    Download from Google Fonts: https://fonts.google.com/specimen/Figtree
+    Select weights: Light 300, Medium 500
+    Download the family, rename files to match the names below.
+-->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android">
+    <font
+        android:font="@font/figtree_light"
+        android:fontStyle="normal"
+        android:fontWeight="300" />
+    <font
+        android:font="@font/figtree_medium"
+        android:fontStyle="normal"
+        android:fontWeight="500" />
+</font-family>

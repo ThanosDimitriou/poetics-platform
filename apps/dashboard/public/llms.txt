@@ -1,0 +1,14 @@
+# Poetics Pods
+
+> Mission control for VR experiences. Scheduling, booking, check-in and reporting for VR venues.
+
+Poetics Pods is a real-time operations platform for venues running VR experiences. Operators manage timeslots, pods, guests, and revenue from a single dashboard, while guests book sessions through a public booking flow.
+
+## Pages
+
+- [Home](/): Product overview, features, and how it works.
+- [Request access](/request-access): Apply to onboard your venue.
+
+## Optional
+
+- [Sitemap](/sitemap.xml): Machine-readable list of public routes.

@@ -1,19 +1,27 @@
 package com.poetics.player.network
 
 import com.poetics.player.Constants
+import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.realtime
+import io.ktor.client.engine.cio.CIO
 
+/**
+ * Singleton Supabase client configured with Auth + Realtime plugins.
+ * The anon key is the project's publishable key — safe to bake into the APK.
+ */
 object SupabaseProvider {
-    val client by lazy {
+
+    val client: SupabaseClient by lazy {
         createSupabaseClient(
             supabaseUrl = Constants.SUPABASE_URL,
             supabaseKey = Constants.SUPABASE_ANON_KEY,
         ) {
             install(Auth) {
+                // We manage sessions manually (importSession from stored tokens)
                 autoLoadFromStorage = false
                 autoSaveToStorage = false
             }

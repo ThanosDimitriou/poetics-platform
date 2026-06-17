@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PlayerView configured for 360° equirectangular spherical rendering.
+
+    The surface_type MUST be set in XML — PlayerView only reads it at
+    inflation time and does not support changing it programmatically.
+
+    SphericalGLSurfaceView renders the video onto a sphere and supports
+    touch/pointer drag for navigation (pitch + yaw).
+-->
+<androidx.media3.ui.PlayerView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/spherical_player_view"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    app:surface_type="spherical_gl_surface_view"
+    app:use_controller="false"
+    app:show_buffering="never" />
