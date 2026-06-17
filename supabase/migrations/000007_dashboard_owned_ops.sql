@@ -19,6 +19,9 @@ set role = 'station_manager'
 where role not in ('super_admin', 'admin', 'station_manager');
 
 alter table public.organization_members
+  alter column role drop default;
+
+alter table public.organization_members
   alter column role type public.app_role
   using role::public.app_role;
 
