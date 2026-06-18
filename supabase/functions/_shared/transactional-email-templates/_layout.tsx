@@ -50,20 +50,20 @@ export const base = {
     textAlign: 'center' as const,
   },
   logo: {
-    width: '120px',
+    width: '140px',
     height: 'auto',
     margin: '0 auto',
   },
   body: {
-    padding: '24px 32px 0',
+    padding: '28px 32px 0',
   },
   h1: {
-    fontSize: '20px',
-    fontWeight: '300' as const,
+    fontSize: '24px',
+    fontWeight: '500' as const,
     letterSpacing: '-0.02em',
-    lineHeight: '1.2',
+    lineHeight: '1.15',
     color: tokens.foreground,
-    margin: '0 0 16px',
+    margin: '0 0 18px',
   },
   text: {
     fontSize: '14px',

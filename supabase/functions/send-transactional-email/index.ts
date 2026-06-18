@@ -40,30 +40,34 @@ Deno.serve(async (req) => {
 
   const _supabaseUrl = Deno.env.get('SUPABASE_URL')!
   const _supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-  const authClient = createClient(_supabaseUrl, _supabaseAnonKey, {
-    global: { headers: { Authorization: authHeader } },
-  })
   const token = authHeader.replace('Bearer ', '')
-  const { data: claimsData, error: claimsError } = await authClient.auth.getClaims(token)
-  if (claimsError || !claimsData?.claims) {
+
+  // Accept raw service_role key directly (needed for cron, tests, and
+  // edge function callers where getClaims may not resolve the service_role JWT).
+  const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const isRawServiceKey = token === (supabaseServiceKey || '').trim()
+
+  let isServiceRole = isRawServiceKey
+
+  // Also try JWT claims for user tokens
+  if (!isRawServiceKey) {
+    const authClient = createClient(_supabaseUrl, _supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: claimsData } = await authClient.auth.getClaims(token)
+    const callerRole = (claimsData?.claims as Record<string, unknown>)?.role as string | undefined
+    isServiceRole = callerRole === 'service_role'
+  }
+
+  if (!isServiceRole && !isRawServiceKey) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
-
-  // Authorization:
-  // - service_role (other edge functions) may send any registered template.
-  // - regular signed-in users may only send a small allowlist of templates and
-  //   only if they are an org admin/super_admin. This stops any authenticated
-  //   member (e.g. a station_manager) from blasting arbitrary templates to
-  //   arbitrary recipients via the platform's verified sender domain.
-  const callerRole = (claimsData.claims as Record<string, unknown>).role
-  const isServiceRole = callerRole === 'service_role'
   const USER_SENDABLE_TEMPLATES = new Set(['team-invite'])
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
-  const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 
   if (!supabaseUrl || !supabaseServiceKey) {
     console.error('Missing required environment variables')
