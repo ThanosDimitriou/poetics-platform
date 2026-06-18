@@ -103,6 +103,7 @@ Deno.serve(async (req) => {
     const experienceName = expRes.data?.name || "";
 
     // Create a payment_pending booking record
+    const bookingCode = `BK${Date.now().toString(36).toUpperCase().slice(-4)}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const { data: pendingBooking, error: bookingErr } = await supabase
       .from("customer_bookings")
       .insert({
@@ -111,6 +112,7 @@ Deno.serve(async (req) => {
         guest_email: trimmedEmail,
         experience_id,
         timeslot: timeslot || "waitlist",
+        booking_code: bookingCode,
         status: "payment_pending",
         organization_id: eventRes.data.organization_id || null,
       })

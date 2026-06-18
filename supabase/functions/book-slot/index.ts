@@ -26,11 +26,13 @@ function sendConfirmationEmail(supabaseUrl: string, serviceKey: string, data: an
   }).catch((err) => console.error("Failed to send confirmation email", err));
 }
 
-async function getEventPodIds(supabase: any, eventId: string): Promise<string[]> {
+async function getEventPodIds(supabase: any, eventId: string, organizationId?: string): Promise<string[]> {
   const { data: eventPods } = await supabase.from("event_pods").select("pod_id").eq("event_id", eventId);
   const podIds = eventPods?.map((p: any) => p.pod_id) || [];
 
   let podsQuery = supabase.from("pods").select("id").order("sort_order");
+  // Always filter by org to avoid counting pods from other organizations
+  if (organizationId) podsQuery = podsQuery.eq("organization_id", organizationId);
   if (podIds.length > 0) podsQuery = podsQuery.in("id", podIds);
   const { data: pods } = await podsQuery;
   return pods?.map((p: any) => p.id) || [];
@@ -87,10 +89,13 @@ async function createBooking(ctx: BookingContext, timeslot: string, podId: strin
       assignmentError = new Error("Pending booking could not be finalized");
     }
   } else {
+    // Generate a unique booking code
+    const bookingCode = `BK${Date.now().toString(36).toUpperCase().slice(-4)}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const bookingRecord: any = {
       event_id: eventId, reservation_id: reservation.id,
       guest_name: trimmedName, guest_email: trimmedEmail,
       experience_id: experienceId, pod_id: podId, timeslot,
+      booking_code: bookingCode,
       status: autoCheckIn ? "checked_in" : "confirmed",
       organization_id: organizationId,
     };
@@ -229,11 +234,13 @@ Deno.serve(async (req) => {
     if (eventError) return errorResponse(eventError, 400);
 
     // Parallel fetch: experience, event, pods
-    const [experienceRes, eventRes, allPodIds] = await Promise.all([
+    const [experienceRes, eventRes] = await Promise.all([
       supabase.from("experiences").select("name").eq("id", experience_id).single(),
       supabase.from("timeslot_events").select("event_date, name, start_time, end_time, slot_duration_minutes, booking_mode, organization_id").eq("id", eventId).single(),
-      getEventPodIds(supabase, eventId),
     ]);
+
+    if (!eventRes.data) return errorResponse("Event not found", 404);
+    const allPodIds = await getEventPodIds(supabase, eventId, eventRes.data.organization_id);
 
     if (allPodIds.length === 0) return errorResponse("No pods available", 400);
 

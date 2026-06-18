@@ -204,10 +204,11 @@ export default function BookingPage() {
 
   const fetchAvailability = useCallback(async () => {
     try {
+      const clientLocalTime = `${String(new Date().getHours()).padStart(2,'0')}:${String(new Date().getMinutes()).padStart(2,'0')}`;
       const res = await fetch(`${SUPABASE_URL}/functions/v1/get-availability`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ token, client_local_time: clientLocalTime }),
       });
       if (!res.ok) {
         const data = await res.json();
