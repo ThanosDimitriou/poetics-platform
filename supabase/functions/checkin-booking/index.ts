@@ -67,10 +67,12 @@ Deno.serve(async (req) => {
       ? bookingQuery.eq("booking_code", normalizedBookingCode)
       : bookingQuery.eq("id", normalizedBookingId);
 
+    console.log("Querying booking:", { normalizedBookingCode, normalizedBookingId, userId });
+
     const { data: booking, error: fetchError } = await bookingQuery.maybeSingle();
 
     if (fetchError) {
-      console.error("Fetch error:", fetchError.message);
+      console.error("Fetch error:", JSON.stringify({ message: fetchError.message, details: fetchError.details, hint: fetchError.hint, code: fetchError.code }));
       return errorResponse("Database error", 500);
     }
 

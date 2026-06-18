@@ -72,6 +72,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
   const [inputMode, setInputMode] = useState<InputMode>('scan');
   const [cameraError, setCameraError] = useState('');
   const [cameraState, setCameraState] = useState<'starting' | 'running' | 'error'>('starting');
+  const [resetKey, setResetKey] = useState(0);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const scannerDivId = 'qr-scanner-viewport';
@@ -83,6 +84,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
     setBookingCode('');
     setCameraError('');
     setCameraState('starting');
+    setResetKey(k => k + 1);
   }, []);
 
   const handleOpenChange = useCallback((nextOpen: boolean) => {
@@ -195,7 +197,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
       }
       scannerRef.current = null;
     };
-  }, [open, inputMode, handleCheckinWithData]);
+  }, [open, inputMode, resetKey, handleCheckinWithData]);
 
   const handleManualCheckin = useCallback(async () => {
     const normalizedCode = bookingCode.replace(/\D/g, '').slice(0, 6);
