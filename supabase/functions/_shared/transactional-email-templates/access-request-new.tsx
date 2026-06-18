@@ -1,10 +1,8 @@
+/// <reference types="npm:@types/react@18.3.1" />
 import * as React from 'npm:react@18.3.1'
-import {
-  Body, Container, Head, Heading, Html, Preview, Text, Hr,
-} from 'npm:@react-email/components@0.0.22'
+import { Section, Text, Button } from 'npm:@react-email/components@0.0.22'
+import { EmailLayout, DetailRow, tokens, base } from './_layout.tsx'
 import type { TemplateEntry } from './registry.ts'
-
-const SITE_NAME = 'Poetics Pods'
 
 interface Props {
   fullName?: string
@@ -15,58 +13,60 @@ interface Props {
 }
 
 const AccessRequestNewEmail = ({ fullName, email, requestedOrgName, message, reviewUrl }: Props) => (
-  <Html lang="en" dir="ltr">
-    <Head />
-    <Preview>New access request from {fullName || email || 'a visitor'}</Preview>
-    <Body style={main}>
-      <Container style={container}>
-        <Heading style={h1}>New access request</Heading>
-        <Text style={text}>
-          A new request to access {SITE_NAME} just came in.
-        </Text>
-        <Text style={detail}>
-          <strong>Name:</strong> {fullName || '—'}<br />
-          <strong>Email:</strong> {email || '—'}<br />
-          <strong>Requested organization:</strong> {requestedOrgName || '—'}
-        </Text>
-        {message && (
-          <Text style={text}>
-            <strong>Message:</strong><br />
-            {message}
+  <EmailLayout preview={`New access request from ${fullName || email || 'someone'}`}>
+    <Section style={base.body}>
+      <Text style={base.h1}>New access request</Text>
+      <Text style={base.text}>
+        A new organization access request has been submitted and needs review.
+      </Text>
+
+      <Section style={{
+        backgroundColor: tokens.cardRaised,
+        border: `1px solid ${tokens.border}`,
+        padding: '16px 20px',
+        marginBottom: '20px',
+      }}>
+        {fullName && <DetailRow label="Name" value={fullName} />}
+        {email && <DetailRow label="Email" value={email} />}
+        {requestedOrgName && <DetailRow label="Organization" value={requestedOrgName} />}
+      </Section>
+
+      {message && (
+        <Section style={{
+          backgroundColor: tokens.cardRaised,
+          border: `1px solid ${tokens.border}`,
+          padding: '14px 18px',
+          marginBottom: '16px',
+        }}>
+          <Text style={{ ...base.text, margin: 0, fontStyle: 'italic' }}>
+            "{message}"
           </Text>
-        )}
-        {reviewUrl && (
-          <Text style={text}>
-            Review this request in the platform dashboard:<br />
-            <a href={reviewUrl} style={link}>{reviewUrl}</a>
-          </Text>
-        )}
-        <Hr style={hr} />
-        <Text style={footer}>— {SITE_NAME} platform notifications</Text>
-      </Container>
-    </Body>
-  </Html>
+        </Section>
+      )}
+
+      {reviewUrl && (
+        <Button style={base.button} href={reviewUrl}>
+          Review request
+        </Button>
+      )}
+
+      <Text style={{ ...base.text, fontSize: '12px', color: tokens.tertiary }}>
+        You're receiving this because you're a platform administrator.
+      </Text>
+    </Section>
+  </EmailLayout>
 )
 
 export const template = {
   component: AccessRequestNewEmail,
   subject: (data: Record<string, any>) =>
-    `New access request: ${data.fullName || data.email || 'visitor'}`,
-  displayName: 'New access request (platform)',
+    `New access request from ${data.fullName || data.email || 'someone'}`,
+  displayName: 'New access request (notification to platform owner)',
   previewData: {
     fullName: 'Jane Doe',
     email: 'jane@example.com',
     requestedOrgName: 'Acme VR',
-    message: 'We run a VR arcade in Berlin and would like to try Poetics.',
+    message: 'We are a VR arcade looking to manage our pods through Poetics.',
     reviewUrl: 'https://pods.poeticsvr.com/platform',
   },
 } satisfies TemplateEntry
-
-const main = { backgroundColor: '#ffffff', fontFamily: "'Inter', Arial, sans-serif" }
-const container = { padding: '32px 28px' }
-const h1 = { fontSize: '22px', fontWeight: '700' as const, color: '#000000', margin: '0 0 20px' }
-const text = { fontSize: '14px', color: '#555555', lineHeight: '1.6', margin: '0 0 16px' }
-const detail = { fontSize: '14px', color: '#222222', lineHeight: '1.6', margin: '0 0 16px' }
-const link = { color: '#C4A265', textDecoration: 'underline' }
-const hr = { borderColor: '#e5e5e5', margin: '24px 0' }
-const footer = { fontSize: '12px', color: '#999999', margin: '0 0 8px' }
