@@ -131,7 +131,15 @@ async function createBooking(ctx: BookingContext, timeslot: string, podId: strin
 
   return {
     success: true,
-    booking: { guest_name: trimmedName, timeslot, experience: filmName, event_date: eventDate, event_name: eventName },
+    booking: {
+      booking_id: finalizedBooking.id,
+      booking_code: finalizedBooking.booking_code,
+      guest_name: trimmedName,
+      timeslot,
+      experience: filmName,
+      event_date: eventDate,
+      event_name: eventName,
+    },
   };
 }
 
