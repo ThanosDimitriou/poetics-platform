@@ -81,10 +81,14 @@ Deno.serve(async (req) => {
 
     // Verify user belongs to the booking's organization
     if (booking.organization_id) {
-      const { data: isMember } = await supabase.rpc("is_org_member", {
-        _user_id: userId,
-        _org_id: booking.organization_id,
+      const { data: isMember, error: rpcError } = await supabase.rpc("is_org_member", {
+        request_user_id: userId,
+        request_organization_id: booking.organization_id,
       });
+      if (rpcError) {
+        console.error("RPC error:", rpcError.message);
+        return errorResponse("Database error", 500);
+      }
       if (!isMember) {
         return errorResponse("Unauthorized", 403);
       }
