@@ -151,7 +151,7 @@ export function EmailLayout({ preview, children }: EmailLayoutProps) {
           <Section style={base.footer}>
             <Hr style={base.hr} />
             <Text style={base.footerText}>
-              Poetics — VR experiences, redefined.
+              Poetics — It's all about the experience.
             </Text>
             <Text style={base.footerText}>
               <Link href="{{unsubscribe_url}}" style={{ color: tokens.tertiary, textDecoration: 'underline' }}>
