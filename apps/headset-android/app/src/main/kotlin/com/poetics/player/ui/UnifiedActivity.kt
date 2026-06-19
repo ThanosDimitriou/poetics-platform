@@ -103,7 +103,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         // Video playback
         const val FLAT_PANEL_WIDTH = 4.0f
         const val FLAT_PANEL_HEIGHT = 2.25f
-        const val FLAT_PANEL_DISTANCE = -3.0f
+        const val FLAT_PANEL_DISTANCE = 3.0f  // +Z is forward
         const val FLAT_PANEL_HEIGHT_FROM_FLOOR = 1.4f
 
         // Subtitle overlay
@@ -348,7 +348,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         adminPanelEntity = Entity.create(
             Panel(ADMIN_PANEL_ID, MeshCollision.NoCollision),
             PanelDimensions(Vector2(ADMIN_PANEL_WIDTH_M, ADMIN_PANEL_HEIGHT_M)),
-            Transform(Pose(Vector3(0f, 1.6f, -2.0f))),
+            Transform(Pose(Vector3(0f, 1.6f, 2.0f))),  // +Z is forward
             Visible(false),
         )
 

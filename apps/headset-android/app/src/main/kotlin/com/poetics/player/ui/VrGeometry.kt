@@ -103,28 +103,27 @@ object VrGeometry {
      * Compute a [Pose] facing the viewer at [distance] meters in front
      * and [rise] meters above their current horizontal gaze direction.
      *
-     * Per Meta Spatial SDK panel tutorial:
-     *   - Quaternion(0f, 180f, 0f) faces a panel back toward the user
-     *   - Pose.forward() returns the entity's forward direction
-     *
-     * Uses only SDK-native methods — no manual trig for position.
+     * Empirically confirmed coordinate facts:
+     *   - +Z = forward (user faces +Z at app start)
+     *   - Panel default face points -Z (toward user when panel is at +Z)
+     *   - NO rotation needed: panel face naturally looks back at viewer
      */
     fun viewerFacingPose(viewerPose: Pose, distance: Float, rise: Float): Pose {
-        // Use the SDK's own forward() to get the viewer's gaze direction
+        // Get horizontal forward direction from SDK
         val rawFwd = viewerPose.forward().normalize()
-        // Project to horizontal plane (ignore head pitch)
         val horizontalFwd = Vector3(rawFwd.x, 0f, rawFwd.z).normalize()
 
-        // Place the panel [distance] meters ahead of the viewer
+        // Place panel in front of the viewer
         val pos = viewerPose.t + horizontalFwd * distance + Vector3(0f, rise, 0f)
 
-        // Compute the panel's yaw from the horizontal forward vector.
-        // atan2(x, z) gives the angle from +Z axis in the XZ plane.
+        // Compute yaw to orient the panel's face back toward the viewer.
+        // Panel default face = -Z, so we rotate the panel to match the
+        // forward direction (its -Z will then point back at the viewer).
         val viewerYawDeg = Math.toDegrees(
             atan2(horizontalFwd.x.toDouble(), horizontalFwd.z.toDouble())
         ).toFloat()
-        // Add 180° so the panel's front face points back at the viewer
-        val panelQ = Quaternion(0f, viewerYawDeg + 180f, 0f)
+        // No +180° needed: panel face (-Z) already points toward viewer
+        val panelQ = Quaternion(0f, viewerYawDeg, 0f)
         return Pose(pos, panelQ)
     }
 
