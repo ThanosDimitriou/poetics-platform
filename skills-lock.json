@@ -1,6 +1,42 @@
 {
   "version": 1,
   "skills": {
+    "hz-api-upgrade": {
+      "source": "meta-quest/agentic-tools",
+      "sourceType": "github",
+      "skillPath": "skills/hz-api-upgrade/SKILL.md",
+      "computedHash": "02158be3b139f1d6126176888da36d484eea30c73ea5b894a206d1f0b967bae4"
+    },
+    "hz-immersive-designer": {
+      "source": "meta-quest/agentic-tools",
+      "sourceType": "github",
+      "skillPath": "skills/hz-immersive-designer/SKILL.md",
+      "computedHash": "c5837ab5459c199410f1db3adc0821d9ea9a1b3b9c279e4df3728da569834f32"
+    },
+    "kotlin-coroutines-structured-concurrency": {
+      "source": "chrisbanes/skills",
+      "sourceType": "github",
+      "skillPath": "skills/kotlin-coroutines-structured-concurrency/SKILL.md",
+      "computedHash": "c31f4f027fab909555979ba82fceec81329348ea22b4853da6ebfa12cceebb35"
+    },
+    "kotlin-flow-state-event-modeling": {
+      "source": "chrisbanes/skills",
+      "sourceType": "github",
+      "skillPath": "skills/kotlin-flow-state-event-modeling/SKILL.md",
+      "computedHash": "b50d3d4f073ba83dd9a54d23893889f17d3f3ffd0069ec3cf7447d1c5c03c06a"
+    },
+    "kotlin-testing": {
+      "source": "affaan-m/ecc",
+      "sourceType": "github",
+      "skillPath": "skills/kotlin-testing/SKILL.md",
+      "computedHash": "c4ee26f777f74682257cecd8c0f5d7bc0bee2f0d6dd0cb4376219d3e4c946682"
+    },
+    "sentry-android-sdk": {
+      "source": "getsentry/sentry-for-ai",
+      "sourceType": "github",
+      "skillPath": "skills/sentry-android-sdk/SKILL.md",
+      "computedHash": "ea55fe4506f115a0fdf3825ab232e2fe9d0a9df948dd195c89850ef344ecf686"
+    },
     "shadcn": {
       "source": "shadcn/ui",
       "sourceType": "github",
@@ -18,6 +54,12 @@
       "sourceType": "github",
       "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
       "computedHash": "0d2c4857a7d6fdcd3fbc46e458fa4c497f029cab89a01548b3defce203003932"
+    },
+    "systematic-debugging": {
+      "source": "obra/superpowers",
+      "sourceType": "github",
+      "skillPath": "skills/systematic-debugging/SKILL.md",
+      "computedHash": "792a368e074981d7e3138edb439e138489b2ac247cd1e5739fab52af680fb17b"
     },
     "vercel-composition-patterns": {
       "source": "vercel-labs/agent-skills",
