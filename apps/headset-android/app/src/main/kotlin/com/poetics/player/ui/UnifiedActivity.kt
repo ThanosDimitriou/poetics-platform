@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Pose
+import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.SpatialFeature
 import com.meta.spatial.core.Vector2
 import com.meta.spatial.core.Vector3
@@ -230,6 +231,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     override fun registerFeatures(): List<SpatialFeature> = listOf(VRFeature(this))
 
     override fun registerPanels(): List<PanelRegistration> {
+        Log.i(TAG, "registerPanels() — registering ${6} panels")
         return listOf(
             // Lobby environment sphere (equirectangular image)
             VideoSurfacePanelRegistration(
@@ -379,22 +381,20 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         )
 
         // Pairing panel (shown only in PAIRING scene)
+        // Hardcoded LOCAL_FLOOR position: 2m in front, at ~eye height
         pairingPanelEntity = Entity.create(
             Panel(PAIRING_PANEL_ID, MeshCollision.NoCollision),
             PanelDimensions(Vector2(PAIRING_PANEL_WIDTH_M, PAIRING_PANEL_HEIGHT_M)),
-            Transform(Pose(
-                Vector3(0f, PAIRING_PANEL_RISE_M, -PAIRING_PANEL_DISTANCE_M),
-            )),
+            Transform(Pose(Vector3(0f, 1.6f, -2.0f))),
             Visible(currentScene == SceneState.PAIRING),
         )
+        Log.i(TAG, "Pairing panel created at (0, 1.6, -2) visible=${currentScene == SceneState.PAIRING}")
 
         // Admin panel (hidden initially, toggled via admin action)
         adminPanelEntity = Entity.create(
             Panel(ADMIN_PANEL_ID, MeshCollision.NoCollision),
             PanelDimensions(Vector2(ADMIN_PANEL_WIDTH_M, ADMIN_PANEL_HEIGHT_M)),
-            Transform(Pose(
-                Vector3(0f, ADMIN_PANEL_RISE_M, -ADMIN_PANEL_DISTANCE_M),
-            )),
+            Transform(Pose(Vector3(0f, 1.6f, -2.0f))),
             Visible(false),
         )
 
@@ -405,6 +405,10 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
 
         // Start status panel updater
         handler.post(statusUpdater)
+
+        Log.i(TAG, "Panels created: pairing=${pairingPanelEntity != null} admin=${adminPanelEntity != null} " +
+            "status=${statusPanelEntity != null} video=${videoPanelEntity != null} " +
+            "pairingVisible=${currentScene == SceneState.PAIRING}")
 
         applySceneVisibility()
         Log.i(TAG, "Scene ready — initial state: $currentScene")
@@ -776,10 +780,44 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     //  LOBBY (ported from LobbyActivity)
     // ═══════════════════════════════════════════════════════
 
+    private var pairingPanelAnchored = false
+
     private val statusUpdater = object : Runnable {
         override fun run() {
             updateLobbyData()
             updateStatusPanel()
+
+            // Once viewer tracking is ready, reposition pairing panel to face the user (upright)
+            if (!pairingPanelAnchored && currentScene == SceneState.PAIRING) {
+                val vp = scene.getViewerPose()
+                if (vp.t.x != 0f || vp.t.y != 0f || vp.t.z != 0f) {
+                    // Extract yaw from viewer quaternion to find the horizontal "look" direction
+                    val q = vp.q
+                    val yaw = kotlin.math.atan2(
+                        2.0 * (q.w * q.y + q.x * q.z),
+                        1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+                    ).toFloat()
+                    // Forward direction (horizontal, in the direction the user is looking)
+                    val fwd = Vector3(-kotlin.math.sin(yaw), 0f, -kotlin.math.cos(yaw))
+                    val pos = vp.t + fwd * 3.0f + Vector3(0f, 0.2f, 0f)
+                    // Panel faces back toward the viewer (rotate 180° from forward)
+                    val panelYaw = yaw + kotlin.math.PI.toFloat()
+                    val panelQ = Quaternion(
+                        0f,
+                        kotlin.math.sin(panelYaw / 2f),
+                        0f,
+                        kotlin.math.cos(panelYaw / 2f),
+                    )
+                    val pose = Pose(pos, panelQ)
+                    pairingPanelEntity?.setComponents(
+                        Transform(pose),
+                        Visible(true),
+                    )
+                    pairingPanelAnchored = true
+                    Log.i(TAG, "Pairing panel anchored: pos=$pos yaw=${Math.toDegrees(yaw.toDouble())}°")
+                }
+            }
+
             handler.postDelayed(this, STATUS_UPDATE_INTERVAL_MS)
         }
     }
@@ -819,6 +857,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     }
 
     private fun createStatusPanel(context: Context): View {
+        Log.i(TAG, "createStatusPanel() — factory called by SDK")
         val panelPaddingHorizontal = dp(context, 30)
         val panelPaddingVertical = dp(context, 24)
 
@@ -944,11 +983,17 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     }
 
     private fun initialStatusPose(): Pose {
-        val viewerPose = scene.getViewerPose()
-        val panelPosition = viewerPose.t +
-            viewerPose.forward().normalize() * STATUS_PANEL_DISTANCE_M +
-            viewerPose.up().normalize() * STATUS_PANEL_RISE_M
-        return Pose(panelPosition, viewerPose.q)
+        val vp = scene.getViewerPose()
+        val q = vp.q
+        val yaw = kotlin.math.atan2(
+            2.0 * (q.w * q.y + q.x * q.z),
+            1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+        ).toFloat()
+        val fwd = Vector3(-kotlin.math.sin(yaw), 0f, -kotlin.math.cos(yaw))
+        val pos = vp.t + fwd * STATUS_PANEL_DISTANCE_M + Vector3(0f, STATUS_PANEL_RISE_M, 0f)
+        val panelYaw = yaw + kotlin.math.PI.toFloat()
+        val panelQ = Quaternion(0f, kotlin.math.sin(panelYaw / 2f), 0f, kotlin.math.cos(panelYaw / 2f))
+        return Pose(pos, panelQ)
     }
 
     private fun statusTextView(
@@ -980,12 +1025,12 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     //  PAIRING PANEL (Native View in VR)
     // ═══════════════════════════════════════════════════════
 
-    private var pairingCodeText: TextView? = null
+    private var pairingCodeInput: android.widget.EditText? = null
     private var pairingStatusText: TextView? = null
     private var pairingButton: TextView? = null
-    private var pairingCode: String = ""
 
     private fun createPairingPanel(context: Context): View {
+        Log.i(TAG, "createPairingPanel() — factory called by SDK")
         val panelPaddingH = dp(context, 40)
         val panelPaddingV = dp(context, 32)
 
@@ -1046,19 +1091,44 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
                 ).apply { bottomMargin = dp(context, 24) }
             })
 
-            // Code display
-            addView(TextView(context).apply {
-                pairingCodeText = this
-                text = "_ _ _ _ _ _"
+            // Code input (EditText — triggers Quest system keyboard on tap)
+            addView(android.widget.EditText(context).apply {
+                pairingCodeInput = this
+                hint = "000000"
+                setHintTextColor(Color.argb(80, 200, 210, 230))
                 setTextColor(Color.WHITE)
                 textSize = 28f
                 setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
                 gravity = Gravity.CENTER
                 letterSpacing = 0.3f
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setBackgroundColor(Color.TRANSPARENT)
+                setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 10).toFloat()
+                    setColor(Color.argb(50, 130, 198, 255))
+                    setStroke(dp(context, 1), Color.argb(100, 130, 198, 255))
+                }
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(context, 260),
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(context, 24) }
+                ).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(context, 24)
+                }
+                // Auto-submit when 6 digits entered
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        if (s?.length == 6) {
+                            performPairing()
+                        }
+                    }
+                })
             })
 
             // Status / error text
@@ -1097,36 +1167,11 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         }
     }
 
-    /**
-     * Called when a digit is received via controller/keyboard input
-     * while the pairing panel is visible. Also can be triggered
-     * by the simulator sending an adb shell test_pair intent.
-     */
-    fun appendPairingDigit(digit: Char) {
-        if (pairingCode.length >= 6) return
-        pairingCode += digit
-        updatePairingCodeDisplay()
-        if (pairingCode.length == 6) {
-            performPairing()
-        }
-    }
-
-    fun clearPairingCode() {
-        pairingCode = ""
-        updatePairingCodeDisplay()
-    }
-
-    private fun updatePairingCodeDisplay() {
-        val display = pairingCode.padEnd(6, '_').toCharArray().joinToString("  ")
-        pairingCodeText?.text = display
-    }
-
     private fun performPairing() {
-        if (pairingCode.length != 6) return
-        val code = pairingCode
+        val code = pairingCodeInput?.text?.toString()?.trim() ?: return
+        if (code.length != 6) return
         pairingStatusText?.visibility = View.GONE
 
-        val app = application as PoeticsApp
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope.launch {
             try {
@@ -1155,9 +1200,20 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
                     pairingStatusText?.visibility = View.VISIBLE
                     pairingButton?.text = "Pair Device"
                     pairingButton?.isEnabled = true
-                    pairingCode = ""
-                    updatePairingCodeDisplay()
+                    pairingCodeInput?.setText("")
                 }
+            }
+        }
+    }
+
+    // Handle ADB pairing: adb shell am start -n com.poetics.player.local/...UnifiedActivity -e pair_code "123456"
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("pair_code")?.let { code ->
+            Log.i(TAG, "Received pair_code via intent: ${code.take(2)}****")
+            if (code.length == 6 && currentScene == SceneState.PAIRING) {
+                pairingCodeInput?.setText(code)
+                performPairing()
             }
         }
     }

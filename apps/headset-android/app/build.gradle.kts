@@ -62,10 +62,7 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".lobby"
             isMinifyEnabled = false
-            manifestPlaceholders["appLabel"] = "Poetics Player Lobby"
-            versionNameSuffix = "-lobby"
         }
     }
 
