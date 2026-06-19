@@ -337,7 +337,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         // Pairing panel — Z=+2 is forward (user-confirmed).
         // No rotation needed: panel's default face points -Z (toward user at origin).
         pairingPanelEntity = Entity.create(
-            Panel(PAIRING_PANEL_ID, MeshCollision.NoCollision),
+            Panel(PAIRING_PANEL_ID, MeshCollision.LineTest),
             PanelDimensions(Vector2(PAIRING_PANEL_WIDTH_M, PAIRING_PANEL_HEIGHT_M)),
             Transform(Pose(Vector3(0f, 1.5f, 2f))),
             Visible(true),
