@@ -169,7 +169,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
             setCameraState('running');
             const parsed = parseScannedData(decodedText);
             if (parsed) {
-              try { scanner.stop().catch(() => {}); } catch {}
+              try { scanner.stop().catch(() => {}); } catch { /* ignore */ }
               if (active) {
                 void handleCheckinWithData(parsed);
               }
@@ -179,7 +179,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
             // QR scan tick - no decoded result yet
           },
         );
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (active) {
           console.error('Camera error:', err);
           setCameraState('error');
@@ -193,7 +193,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
     return () => {
       active = false;
       if (scanner) {
-        try { scanner.stop().catch(() => {}); } catch {}
+        try { scanner.stop().catch(() => {}); } catch { /* ignore */ }
       }
       scannerRef.current = null;
     };
