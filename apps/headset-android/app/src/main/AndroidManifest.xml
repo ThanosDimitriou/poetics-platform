@@ -39,6 +39,11 @@
         android:name="oculus.software.handtracking"
         android:required="false" />
 
+    <!-- Enable system keyboard overlay in immersive VR mode -->
+    <uses-feature
+        android:name="oculus.software.overlay_keyboard"
+        android:required="false" />
+
     <application
         android:name=".PoeticsApp"
         android:allowBackup="false"
@@ -58,6 +63,7 @@
             android:launchMode="singleTask"
             android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
             android:lockTaskMode="if_whitelisted">
 
             <intent-filter>

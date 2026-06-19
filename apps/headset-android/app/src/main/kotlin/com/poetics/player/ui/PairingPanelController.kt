@@ -126,6 +126,25 @@ class PairingPanelController(
                     gravity = Gravity.CENTER_HORIZONTAL
                     bottomMargin = VrGeometry.dp(context, 24)
                 }
+
+                // Explicitly show/hide the system keyboard on focus change
+                setOnFocusChangeListener { v, hasFocus ->
+                    val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    if (hasFocus) {
+                        Log.i(TAG, "EditText focused — requesting keyboard")
+                        imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                    } else {
+                        imm.hideSoftInputFromWindow(v.windowToken, 0)
+                    }
+                }
+                // Also trigger on click as a fallback
+                setOnClickListener { v ->
+                    val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    Log.i(TAG, "EditText clicked — requesting keyboard")
+                    v.requestFocus()
+                    imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_FORCED)
+                }
+
                 // Auto-submit when 6 digits entered
                 addTextChangedListener(object : android.text.TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
