@@ -133,18 +133,30 @@ Deno.serve(async (req) => {
     }
 
     const adminCheckClient = createClient(supabaseUrl, supabaseServiceKey)
-    const { data: adminRows } = await adminCheckClient
-      .from('organization_members')
-      .select('id')
+
+    // Allow platform owners (they have virtual super_admin across all orgs)
+    const { data: platformRows } = await adminCheckClient
+      .from('platform_admins')
+      .select('user_id')
       .eq('user_id', callerUserId)
-      .in('role', ['admin', 'super_admin'])
+      .eq('role', 'platform_owner')
       .limit(1)
 
-    if (!adminRows || adminRows.length === 0) {
-      return new Response(
-        JSON.stringify({ error: 'Forbidden' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    if (!platformRows || platformRows.length === 0) {
+      // Not a platform owner — check org membership as admin/super_admin
+      const { data: adminRows } = await adminCheckClient
+        .from('organization_members')
+        .select('id')
+        .eq('user_id', callerUserId)
+        .in('role', ['admin', 'super_admin'])
+        .limit(1)
+
+      if (!adminRows || adminRows.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Forbidden' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
     }
   }
 
