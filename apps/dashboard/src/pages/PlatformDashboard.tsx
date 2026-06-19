@@ -34,6 +34,11 @@ function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) {
     return error.message;
   }
+  // Handle Supabase PostgrestError and other plain objects with a message property
+  if (error && typeof error === 'object' && 'message' in error) {
+    const msg = (error as Record<string, unknown>).message;
+    if (typeof msg === 'string' && msg) return msg;
+  }
 
   return fallback;
 }

@@ -55,6 +55,11 @@ function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) {
     return error.message;
   }
+  // Handle Supabase PostgrestError and other plain objects with a message property
+  if (error && typeof error === 'object' && 'message' in error) {
+    const msg = (error as Record<string, unknown>).message;
+    if (typeof msg === 'string' && msg) return msg;
+  }
 
   return fallback;
 }
@@ -157,11 +162,13 @@ export function TeamManagement({ organizationId, currentUserId }: TeamManagement
     setInviting(true);
     try {
       // Look up the user by email in profiles
-      const { data: profile } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('id')
         .eq('email', inviteEmail.trim().toLowerCase())
         .maybeSingle();
+
+      if (profileError) throw profileError;
 
       if (profile) {
         // User exists — check if already a member
@@ -176,15 +183,15 @@ export function TeamManagement({ organizationId, currentUserId }: TeamManagement
           return;
         }
 
-        // Add existing user directly
+        // Add existing user directly (upsert in case member was added in another tab)
         const { error } = await supabase
           .from('organization_members')
-          .insert({
+          .upsert({
             organization_id: organizationId,
             user_id: profile.id,
             role: inviteRole,
             display_name: inviteDisplayName.trim() || null,
-          });
+          }, { onConflict: 'organization_id,user_id' });
 
         if (error) throw error;
 
