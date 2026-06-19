@@ -14,7 +14,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
             intent.action == "android.intent.action.QUICKBOOT_POWERON"
         ) {
-            val launchIntent = Intent(context, com.poetics.player.ui.MainActivity::class.java).apply {
+            val launchIntent = Intent(context, com.poetics.player.ui.UnifiedActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(launchIntent)

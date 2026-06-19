@@ -97,44 +97,35 @@ class HeartbeatLogicTest {
     }
 
     @Test
-    fun `non interactive heartbeat does not stop immersive launch in progress`() {
+    fun `non interactive heartbeat protects active playback states`() {
+        // LOADING is protected
         assertFalse(
             HeartbeatService.shouldStopPlaybackOnNonInteractive(
-                isLaunchingImmersive = true,
                 playbackState = PlaybackState.LOADING,
             )
         )
+        // PLAYING is protected
         assertFalse(
             HeartbeatService.shouldStopPlaybackOnNonInteractive(
-                isLaunchingImmersive = false,
-                playbackState = PlaybackState.LOADING,
-            )
-        )
-        assertFalse(
-            HeartbeatService.shouldStopPlaybackOnNonInteractive(
-                isLaunchingImmersive = false,
                 playbackState = PlaybackState.PLAYING,
-                isImmersivePlaybackActive = true,
             )
         )
+        // PAUSED is protected
         assertFalse(
             HeartbeatService.shouldStopPlaybackOnNonInteractive(
-                isLaunchingImmersive = false,
                 playbackState = PlaybackState.PAUSED,
-                isImmersivePlaybackActive = true,
             )
         )
+        // IDLE should be stopped
         assertTrue(
             HeartbeatService.shouldStopPlaybackOnNonInteractive(
-                isLaunchingImmersive = false,
-                playbackState = PlaybackState.PLAYING,
-                isImmersivePlaybackActive = false,
-            )
-        )
-        assertTrue(
-            HeartbeatService.shouldStopPlaybackOnNonInteractive(
-                isLaunchingImmersive = false,
                 playbackState = PlaybackState.IDLE,
+            )
+        )
+        // FINISHED should be stopped
+        assertTrue(
+            HeartbeatService.shouldStopPlaybackOnNonInteractive(
+                playbackState = PlaybackState.FINISHED,
             )
         )
     }

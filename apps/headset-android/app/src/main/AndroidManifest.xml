@@ -51,57 +51,18 @@
         <!-- Supported Quest devices -->
         <meta-data android:name="com.oculus.supportedDevices" android:value="all" />
 
-        <!-- Main activity (2D panel for pairing/idle + flat video) -->
+        <!-- Unified VR activity (pairing + idle lobby + immersive playback) -->
         <activity
-            android:name=".ui.MainActivity"
+            android:name=".ui.UnifiedActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.PoeticsPlayer.Fullscreen"
+            android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:lockTaskMode="if_whitelisted">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <!-- Passive spatial idle lobby — keeps paired idle inside a Poetics environment. -->
-        <activity
-            android:name=".ui.LobbyActivity"
-            android:process=":lobby"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
-            android:excludeFromRecents="true">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="com.oculus.intent.category.VR" />
-            </intent-filter>
-        </activity>
-
-        <!-- Immersive 360° video playback (Meta Spatial SDK) —
-             Runs in a separate process (:vr) so it gets its own VR session
-             without conflicting with the 2D panel main activity. -->
-        <activity
-            android:name=".ui.ImmersivePlaybackActivity"
-            android:process=":vr"
-            android:exported="true"
-            android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
-            android:excludeFromRecents="true">
-
-            <!-- §3.6 — Keep immersive playback in controller-only mode. -->
-            <meta-data
-                android:name="com.oculus.handtracking.mode"
-                android:value="0" />
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
                 <category android:name="com.oculus.intent.category.VR" />
             </intent-filter>
         </activity>

@@ -33,10 +33,21 @@ async function resolveKiosk(supabase: ReturnType<typeof createClient>, podId: st
     introVideoFileNames = [];
   }
 
+  // Resolve the experience by name to get its ID, video file name, and duration
+  const { data: experience } = await supabase
+    .from('experiences')
+    .select('id, name, video_file_name, duration_seconds')
+    .eq('organization_id', organizationId)
+    .eq('name', pod.selected_experience)
+    .maybeSingle();
+
   return {
     enabled: true,
     source: 'timeslot',
-    experience_name: pod.selected_experience,
+    experience_id: experience?.id ?? null,
+    experience_name: experience?.name ?? pod.selected_experience,
+    video_file_name: experience?.video_file_name ?? null,
+    duration_seconds: experience?.duration_seconds ?? null,
     intro_video_file_names: introVideoFileNames,
     subtitles: {
       enabled: Boolean(pod.subtitle_enabled),

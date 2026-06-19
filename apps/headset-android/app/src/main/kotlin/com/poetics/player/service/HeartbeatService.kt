@@ -20,9 +20,8 @@ import com.poetics.player.network.models.HeartbeatRequest
 import com.poetics.player.network.models.HeartbeatResponse
 import com.poetics.player.network.models.KioskConfig
 import com.poetics.player.network.models.SubtitlePreferences
-import com.poetics.player.playback.IdleLobbyBridge
+
 import com.poetics.player.playback.PlaybackState
-import com.poetics.player.realtime.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,7 +79,7 @@ class HeartbeatService : Service() {
         private val secureStorage get() = PoeticsApp.instance.secureStorage
         private val realtimeManager get() = PoeticsApp.instance.realtimeManager
         var realtimeActive: Boolean = false
-        var immersiveLaunchInProgress: Boolean = false
+
 
         // Observable events
         private val _authFailure = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -132,14 +131,13 @@ class HeartbeatService : Service() {
         }
 
         fun shouldStopPlaybackOnNonInteractive(
-            isLaunchingImmersive: Boolean,
             playbackState: PlaybackState?,
-            isImmersivePlaybackActive: Boolean = false,
         ): Boolean {
+            // Protect LOADING/PLAYING/PAUSED states from being stopped on sleep
             val isProtectedState = playbackState == PlaybackState.LOADING ||
-                    (isImmersivePlaybackActive &&
-                            (playbackState == PlaybackState.PLAYING || playbackState == PlaybackState.PAUSED))
-            return !(isLaunchingImmersive || isProtectedState)
+                    playbackState == PlaybackState.PLAYING ||
+                    playbackState == PlaybackState.PAUSED
+            return !isProtectedState
         }
 
         /**
@@ -150,8 +148,8 @@ class HeartbeatService : Service() {
         fun onAppPause() {
             Log.i(TAG, "App paused (headset sleep) — pausing heartbeat")
             val state = playbackManager.playbackState.value
-            if (immersiveLaunchInProgress || state == PlaybackState.LOADING) {
-                Log.i(TAG, "Ignoring app pause during immersive launch")
+            if (state == PlaybackState.LOADING) {
+                Log.i(TAG, "Ignoring app pause during loading")
                 return
             }
             screenOn = false
@@ -171,7 +169,7 @@ class HeartbeatService : Service() {
             }
             screenOn = true
             heartbeatServiceRef?.startHeartbeatLoop()
-            heartbeatServiceRef?.pushIdleLobbyStatus()
+
             // Use the service's own scope instead of creating an orphan CoroutineScope.
             heartbeatServiceRef?.scope?.launch(Dispatchers.Main) {
                 realtimeManager.onScreenOn()
@@ -189,12 +187,12 @@ class HeartbeatService : Service() {
             Log.i(TAG, "App visible — refreshing heartbeat without forced wake reconnect")
             screenOn = true
             heartbeatServiceRef?.startHeartbeatLoop()
-            heartbeatServiceRef?.pushIdleLobbyStatus()
+
         }
 
-        fun bringMainActivityToFront(context: Context) {
+        fun bringActivityToFront(context: Context) {
             val intent = Intent().apply {
-                setClassName(context, "com.poetics.player.ui.MainActivity")
+                setClassName(context, "com.poetics.player.ui.UnifiedActivity")
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -262,7 +260,7 @@ class HeartbeatService : Service() {
             }
             ACTION_HEADSET_WAKE -> {
                 kioskReplayPending = true
-                bringMainActivityToFront(applicationContext)
+                bringActivityToFront(applicationContext)
                 onAppResume()
                 startImmediateHeartbeatOnStateChange()
                 return START_STICKY
@@ -302,11 +300,9 @@ class HeartbeatService : Service() {
                         Log.i(TAG, "PowerManager reports non-interactive — arming kiosk replay")
                     }
                     if (!shouldStopPlaybackOnNonInteractive(
-                            isLaunchingImmersive = playbackManager.isLaunchingImmersive || immersiveLaunchInProgress,
                             playbackState = playbackManager.playbackState.value,
-                            isImmersivePlaybackActive = playbackManager.videoFormat.value.usesImmersiveActivity,
                         )) {
-                        Log.d(TAG, "Skipping stop during immersive launch while device reports non-interactive")
+                        Log.d(TAG, "Skipping stop — playback is in a protected state")
                         delay(Constants.HEARTBEAT_INTERVAL_MS)
                         continue
                     }
@@ -429,7 +425,7 @@ class HeartbeatService : Service() {
                         }
                     }
 
-                    updateIdleLobbyStatus()
+
 
                     delay(interval)
 
@@ -485,33 +481,7 @@ class HeartbeatService : Service() {
         return api.sendHeartbeat(deviceToken, request)
     }
 
-    private fun pushIdleLobbyStatus() {
-        scope.launch {
-            updateIdleLobbyStatus()
-        }
-    }
 
-    private suspend fun updateIdleLobbyStatus() {
-        val ss = secureStorage
-        val podId = ss.getPodId()
-        val connectionStatus = when (realtimeManager.connectionState.value) {
-            ConnectionState.CONNECTED -> "Live connected"
-            ConnectionState.CONNECTING -> "Connecting"
-            ConnectionState.DISCONNECTED, ConnectionState.UNAVAILABLE -> "Polling mode"
-        }
-        val kioskExperienceName = _lastKiosk.value
-            ?.takeIf { it.enabled }
-            ?.experienceName
-
-        IdleLobbyBridge.writeStatus(
-            applicationContext,
-            IdleLobbyBridge.LobbyStatus(
-                podId = podId,
-                connectionStatus = connectionStatus,
-                kioskExperienceName = kioskExperienceName,
-            ),
-        )
-    }
 
     // ── Immediate heartbeat on state change ──────────────────
 
@@ -549,7 +519,6 @@ class HeartbeatService : Service() {
         connectionHeartbeatJob = realtimeManager.connectionState
             .onEach { state ->
                 Log.i(TAG, "Connection → ${state.name.lowercase()} — sending immediate heartbeat")
-                updateIdleLobbyStatus()
                 try {
                     withContext(Dispatchers.Main) {
                         playbackManager.updatePosition()

@@ -350,8 +350,13 @@ class RealtimeManager(
                 // Fire the ack in a fully independent scope so Ktor's attachToUserJob
                 // cannot attach to any cancellable parent (HeartbeatService restart,
                 // command flow teardown, etc.).
+                // NOTE: executeAndAck dispatches to PlaybackManager which touches ExoPlayer,
+                // so the actual execution MUST run on Main. Only the ack HTTP call inside
+                // executeAndAck will switch back to IO via Ktor's own dispatcher.
                 ackScope.launch {
-                    commandExecutor.executeAndAck(command, token)
+                    withContext(Dispatchers.Main) {
+                        commandExecutor.executeAndAck(command, token)
+                    }
                 }
             }
             .launchIn(scope)

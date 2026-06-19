@@ -31,8 +31,9 @@ android {
             applicationIdSuffix = ".local"
             versionNameSuffix = "-local"
             manifestPlaceholders["appLabel"] = "Poetics Local"
-            // ── CHANGE_ME: Replace with your machine's LAN IP ──
-            buildConfigField("String", "SUPABASE_URL", "\"http://172.20.10.3:54321\"")
+            // When using ADB USB: adb reverse tcp:54321 tcp:54321
+            // When using WiFi LAN: change to your Mac's IP (e.g. http://192.168.x.x:54321)
+            buildConfigField("String", "SUPABASE_URL", "\"http://127.0.0.1:54321\"")
             buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0\"")
         }
         create("prod") {
