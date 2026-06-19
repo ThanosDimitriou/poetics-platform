@@ -39,3 +39,15 @@ enable_confirmations = false
 [edge_runtime]
 enabled = true
 policy = "oneshot"
+
+# Device-facing functions use custom bearer tokens (raw hex device tokens),
+# not Supabase JWTs, so we disable the gateway's JWT check and let each
+# function handle auth via authenticateDevice() (SHA-256 hash lookup).
+[functions.device-heartbeat]
+verify_jwt = false
+
+[functions.device-ack-command]
+verify_jwt = false
+
+[functions.pair-device]
+verify_jwt = false

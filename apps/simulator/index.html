@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Poetics — Headset Simulator</title>
+  <meta name="description" content="Simulated VR headset for testing the Poetics dashboard communication protocol locally." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ═══════ HEADER ═══════ -->
+    <header id="sim-header">
+      <div class="header-brand">
+        <div class="logo-icon">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 10s3-3 10-3 10 3 10 3"/>
+            <path d="M2 10s3 3 10 3 10-3 10-3"/>
+            <circle cx="12" cy="10" r="3"/>
+            <path d="M4 20h16"/>
+            <path d="M8 20v-4"/>
+            <path d="M16 20v-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Headset Simulator</h1>
+          <span class="header-sub">Poetics Platform · Local Dev</span>
+        </div>
+      </div>
+      <div id="status-badge" class="badge badge--offline">Offline</div>
+    </header>
+
+    <!-- ═══════ MAIN LAYOUT ═══════ -->
+    <main id="sim-main">
+      <!-- ── LEFT: Controls ── -->
+      <section id="panel-controls" class="panel">
+        <!-- Connection -->
+        <div class="panel-section" id="section-connection">
+          <h2>Connection</h2>
+          <label for="input-url">Supabase URL</label>
+          <input type="text" id="input-url" value="http://127.0.0.1:54321" />
+          <label for="input-anon-key">Anon Key</label>
+          <input type="text" id="input-anon-key" value="" placeholder="Paste from supabase start output" />
+          <label for="input-pair-code">Pair Code</label>
+          <input type="text" id="input-pair-code" value="123456" maxlength="6" placeholder="e.g. 123456" />
+          <button id="btn-pair" class="btn btn--primary">Pair Device</button>
+          <button id="btn-disconnect" class="btn btn--danger" style="display:none;">Disconnect</button>
+        </div>
+
+        <!-- Device Info -->
+        <div class="panel-section" id="section-device-info" style="display:none;">
+          <h2>Device Info</h2>
+          <div class="info-grid">
+            <span class="info-label">Device ID</span>
+            <span class="info-value" id="info-device-id">—</span>
+            <span class="info-label">Org ID</span>
+            <span class="info-value" id="info-org-id">—</span>
+            <span class="info-label">Pod ID</span>
+            <span class="info-value" id="info-pod-id">—</span>
+            <span class="info-label">Channel</span>
+            <span class="info-value" id="info-channel">—</span>
+            <span class="info-label">Realtime</span>
+            <span class="info-value" id="info-realtime-status">—</span>
+          </div>
+        </div>
+
+        <!-- Playback State -->
+        <div class="panel-section" id="section-playback" style="display:none;">
+          <h2>Playback State</h2>
+          <div class="playback-state-display">
+            <div class="state-indicator" id="state-indicator">
+              <span class="state-dot"></span>
+              <span class="state-text" id="state-text">idle</span>
+            </div>
+            <div class="playback-progress-wrap">
+              <div class="playback-progress-bar" id="playback-progress-bar"></div>
+            </div>
+            <div class="playback-position" id="playback-position">0:00 / 0:00</div>
+            <div class="playback-experience" id="playback-experience">—</div>
+          </div>
+        </div>
+
+        <!-- Device Metrics -->
+        <div class="panel-section" id="section-metrics" style="display:none;">
+          <h2>Device Metrics</h2>
+          <label for="slider-battery">Battery: <span id="battery-val">85</span>%</label>
+          <input type="range" id="slider-battery" min="0" max="100" value="85" />
+          <label for="slider-temp">Temperature: <span id="temp-val">32</span>°C</label>
+          <input type="range" id="slider-temp" min="20" max="50" value="32" />
+          <label class="checkbox-label">
+            <input type="checkbox" id="check-charging" />
+            Charging
+          </label>
+        </div>
+
+        <!-- Manual Controls -->
+        <div class="panel-section" id="section-manual" style="display:none;">
+          <h2>Manual Controls</h2>
+          <div class="manual-btn-group">
+            <button id="btn-sim-launch" class="btn btn--accent">▶ Simulate Launch</button>
+            <button id="btn-sim-stop" class="btn btn--warning">■ Simulate Stop</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── RIGHT: Event Log ── -->
+      <section id="panel-log" class="panel">
+        <div class="log-header">
+          <h2>Event Log</h2>
+          <button id="btn-clear-log" class="btn btn--ghost">Clear</button>
+        </div>
+        <div id="event-log" class="event-log"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

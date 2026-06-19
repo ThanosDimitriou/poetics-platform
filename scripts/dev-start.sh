@@ -15,8 +15,10 @@ set -euo pipefail
 #   • Node.js 18+
 #
 # Usage:
-#   ./scripts/dev-start.sh          # Start everything
-#   ./scripts/dev-start.sh --reset  # Reset DB + reseed before starting
+#   ./scripts/dev-start.sh                    # Start everything
+#   ./scripts/dev-start.sh --reset             # Reset DB + reseed before starting
+#   ./scripts/dev-start.sh --simulator         # Also start the headset simulator
+#   ./scripts/dev-start.sh --reset --simulator # Both
 # ============================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,9 +26,13 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 RESET_DB=false
-if [[ "${1:-}" == "--reset" ]]; then
-  RESET_DB=true
-fi
+START_SIMULATOR=false
+for arg in "$@"; do
+  case "$arg" in
+    --reset) RESET_DB=true ;;
+    --simulator) START_SIMULATOR=true ;;
+  esac
+done
 
 # ── Colors ───────────────────────────────────────────────────
 GREEN='\033[0;32m'
@@ -130,12 +136,28 @@ npx --package pnpm@10.33.0 pnpm install --frozen-lockfile 2>/dev/null || npx --p
 echo -e "${GREEN}✓ Dependencies installed${NC}"
 echo ""
 
-# ── 6. Start dashboard ──────────────────────────────────────
+# ── 6. Start simulator (if requested) ───────────────────────
+if $START_SIMULATOR; then
+  echo -e "${YELLOW}▸ Installing simulator dependencies...${NC}"
+  (cd apps/simulator && npm install --silent)
+  echo -e "${GREEN}✓ Simulator dependencies installed${NC}"
+  echo -e "${YELLOW}▸ Starting headset simulator on port 5174...${NC}"
+  (cd apps/simulator && npm run dev) &
+  SIMULATOR_PID=$!
+  echo -e "${GREEN}  Simulator: http://127.0.0.1:5174${NC}"
+  echo ""
+  trap "kill $SIMULATOR_PID 2>/dev/null" EXIT
+fi
+
+# ── 7. Start dashboard ──────────────────────────────────────
 echo -e "${YELLOW}▸ Starting dashboard...${NC}"
 echo -e "${GREEN}  Dashboard will be available at: http://127.0.0.1:8080${NC}"
+if $START_SIMULATOR; then
+  echo -e "${GREEN}  Simulator will be available at: http://127.0.0.1:5174${NC}"
+fi
 echo -e "${GREEN}  Login: dev@poetics.local / localdev123${NC}"
 echo ""
-echo -e "${CYAN}  Press Ctrl+C to stop the dashboard.${NC}"
+echo -e "${CYAN}  Press Ctrl+C to stop.${NC}"
 echo -e "${CYAN}  Run 'supabase stop' separately to stop Supabase.${NC}"
 echo ""
 
