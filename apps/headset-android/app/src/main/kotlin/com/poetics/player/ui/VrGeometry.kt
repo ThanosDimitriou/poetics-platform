@@ -72,7 +72,8 @@ object VrGeometry {
         return if (format.projection == VideoProjection.FLAT) {
             Pose(Vector3(0f, UnifiedActivity.FLAT_PANEL_HEIGHT_FROM_FLOOR, UnifiedActivity.FLAT_PANEL_DISTANCE))
         } else {
-            Pose(Vector3(0f, 0f, 0f))
+            // Pitch the sphere 90° so below-equator content comes up to eye level
+            Pose(Vector3(0f, 0f, 0f), Quaternion(90f, 0f, 0f))
         }
     }
 

@@ -509,7 +509,9 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         switchToPlayback()
         wakeForPlaybackLaunch()
 
-        playbackController.currentSurface?.let { playbackController.startPlaybackOnSurface(it) }
+        // Don't call startPlaybackOnSurface here — the recreated entity
+        // needs a new Surface. The surfaceConsumer callback in registerPanels()
+        // will provide it and start playback automatically.
     }
 
     private fun recreateVideoPanelEntity() {
