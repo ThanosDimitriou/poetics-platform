@@ -502,10 +502,24 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         playbackController.pausedByLifecycle = false
         playbackController.terminalPositionHandled = false
 
+        // Recreate the video entity so the panel registration's settingsCreator
+        // picks up the current format (shape, stereo mode, zIndex).
+        recreateVideoPanelEntity()
+
         switchToPlayback()
         wakeForPlaybackLaunch()
 
         playbackController.currentSurface?.let { playbackController.startPlaybackOnSurface(it) }
+    }
+
+    private fun recreateVideoPanelEntity() {
+        videoPanelEntity?.destroy()
+        videoPanelEntity = Entity.create(
+            Panel(VIDEO_PANEL_ID, MeshCollision.NoCollision),
+            Transform(VrGeometry.poseFor(playbackController.currentVideoFormat)),
+            Visible(false),
+        )
+        Log.i(TAG, "Recreated video panel entity for format=${playbackController.currentVideoFormat}")
     }
 
     override fun stopPlayback() {
