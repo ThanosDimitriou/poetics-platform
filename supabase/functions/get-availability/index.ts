@@ -26,8 +26,12 @@ function generateTimeslots(startTime: string, endTime: string, duration: number)
 }
 
 async function getEventAvailability(supabase: any, event: any, podIds: string[]) {
-  // Build pods query
-  let podsQuery = supabase.from("pods").select("id, name, sort_order").order("sort_order");
+  // Build pods query — filter by org so we never count pods from other orgs
+  let podsQuery = supabase
+    .from("pods")
+    .select("id, name, sort_order")
+    .eq("organization_id", event.organization_id)
+    .order("sort_order");
   if (podIds.length > 0) {
     podsQuery = podsQuery.in("id", podIds);
   }
@@ -66,11 +70,22 @@ async function getEventAvailability(supabase: any, event: any, podIds: string[])
     blockedBySlot.get(b.timeslot)!.add(b.pod_id);
   }
 
-  // Determine if we should filter past slots (event is today)
+  // Determine if we should filter past slots (event is today).
+  // Prefer explicit client local time (sent by browser) over server-side UTC parsing,
+  // since times are stored in the event's local timezone.
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
   const isToday = event.event_date === todayStr;
-  const currentMinutes = isToday ? now.getHours() * 60 + now.getMinutes() : -1;
+
+  let currentMinutes = -1;
+  if (isToday) {
+    if (event.clientLocalTime && /^\d{2}:\d{2}$/.test(event.clientLocalTime)) {
+      const [h, m] = event.clientLocalTime.split(":").map(Number);
+      currentMinutes = h * 60 + m;
+    } else {
+      currentMinutes = now.getHours() * 60 + now.getMinutes();
+    }
+  }
 
   return slots.map((slot) => {
     const assignedPods = assignmentsBySlot.get(slot);
@@ -104,7 +119,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { token } = await req.json();
+    const { token, client_local_time } = await req.json();
     if (!token || typeof token !== "string" || token.length > 100) {
       return new Response(JSON.stringify({ error: "Invalid token" }), {
         status: 400,
@@ -179,6 +194,7 @@ Deno.serve(async (req) => {
           .from("experiences")
           .select("id, name, duration_minutes")
           .eq("status", "active")
+          .eq("organization_id", event.organization_id)
           .order("sort_order");
 
         if (expIds.length > 0) {
@@ -187,7 +203,7 @@ Deno.serve(async (req) => {
 
         const [experiencesResult, availability] = await Promise.all([
           experiencesQuery,
-          getEventAvailability(supabase, event, podIds),
+          getEventAvailability(supabase, { ...event, clientLocalTime: client_local_time }, podIds),
         ]);
 
         return {

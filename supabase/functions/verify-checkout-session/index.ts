@@ -8,6 +8,8 @@ const corsHeaders = {
 };
 
 type BookingRecord = {
+  booking_id: string;
+  booking_code: string;
   guest_name: string;
   timeslot: string;
   status: string;
@@ -18,6 +20,8 @@ type BookingRecord = {
 
 function mapBooking(record: any): BookingRecord {
   return {
+    booking_id: record.id,
+    booking_code: record.booking_code ?? "",
     guest_name: record.guest_name,
     timeslot: record.timeslot,
     status: record.status,
@@ -69,6 +73,7 @@ Deno.serve(async (req) => {
           guest_name,
           timeslot,
           status,
+          booking_code,
           experiences ( name ),
           timeslot_events ( name, event_date )
         `)

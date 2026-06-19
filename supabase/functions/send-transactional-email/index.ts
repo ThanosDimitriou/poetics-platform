@@ -3,16 +3,8 @@ import { renderAsync } from 'npm:@react-email/components@0.0.22'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { TEMPLATES } from '../_shared/transactional-email-templates/registry.ts'
 
-// Configuration baked in at scaffold time — do NOT change these manually.
-// To update, re-run the email domain setup flow.
+// Configuration — update FROM_DOMAIN to match your verified Resend domain.
 const SITE_NAME = "poetics-pods"
-// SENDER_DOMAIN is the verified sender subdomain FQDN (e.g., "notify.example.com").
-// It MUST match the subdomain delegated to Lovable's nameservers — never the root domain.
-// The email API looks up this exact domain; a mismatch causes "No email domain record found".
-const SENDER_DOMAIN = "notify.poeticsvr.com"
-// FROM_DOMAIN is the domain shown in the From: header (e.g., "example.com").
-// When display_from_root is enabled, this can be the root domain for cleaner branding,
-// even though actual sending uses the subdomain above.
 const FROM_DOMAIN = "notify.poeticsvr.com"
 
 const corsHeaders = {
@@ -48,30 +40,34 @@ Deno.serve(async (req) => {
 
   const _supabaseUrl = Deno.env.get('SUPABASE_URL')!
   const _supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-  const authClient = createClient(_supabaseUrl, _supabaseAnonKey, {
-    global: { headers: { Authorization: authHeader } },
-  })
   const token = authHeader.replace('Bearer ', '')
-  const { data: claimsData, error: claimsError } = await authClient.auth.getClaims(token)
-  if (claimsError || !claimsData?.claims) {
+
+  // Accept raw service_role key directly (needed for cron, tests, and
+  // edge function callers where getClaims may not resolve the service_role JWT).
+  const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const isRawServiceKey = token === (supabaseServiceKey || '').trim()
+
+  let isServiceRole = isRawServiceKey
+
+  // Also try JWT claims for user tokens
+  if (!isRawServiceKey) {
+    const authClient = createClient(_supabaseUrl, _supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: claimsData } = await authClient.auth.getClaims(token)
+    const callerRole = (claimsData?.claims as Record<string, unknown>)?.role as string | undefined
+    isServiceRole = callerRole === 'service_role'
+  }
+
+  if (!isServiceRole && !isRawServiceKey) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
-
-  // Authorization:
-  // - service_role (other edge functions) may send any registered template.
-  // - regular signed-in users may only send a small allowlist of templates and
-  //   only if they are an org admin/super_admin. This stops any authenticated
-  //   member (e.g. a station_manager) from blasting arbitrary templates to
-  //   arbitrary recipients via the platform's verified sender domain.
-  const callerRole = (claimsData.claims as Record<string, unknown>).role
-  const isServiceRole = callerRole === 'service_role'
   const USER_SENDABLE_TEMPLATES = new Set(['team-invite'])
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
-  const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 
   if (!supabaseUrl || !supabaseServiceKey) {
     console.error('Missing required environment variables')
@@ -378,11 +374,9 @@ Deno.serve(async (req) => {
       message_id: messageId,
       to: effectiveRecipient,
       from: `${SITE_NAME} <noreply@${FROM_DOMAIN}>`,
-      sender_domain: SENDER_DOMAIN,
       subject: resolvedSubject,
       html,
       text: plainText,
-      purpose: 'transactional',
       label: templateName,
       idempotency_key: idempotencyKey,
       unsubscribe_token: unsubscribeToken,

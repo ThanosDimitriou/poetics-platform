@@ -52,25 +52,21 @@ Deno.serve(async (req) => {
       return errorResponse("Missing booking code or ID", 400);
     }
 
-    // Fetch booking with experience and pod details
+    // Fetch booking
     let bookingQuery = supabase
       .from("customer_bookings")
-      .select(`
-        id, booking_code, guest_name, guest_email, timeslot, status, checked_in_at,
-        event_id, pod_id, experience_id, organization_id,
-        experiences ( name ),
-        pods ( name ),
-        timeslot_events ( name, event_date )
-      `);
+      .select("*");
 
     bookingQuery = normalizedBookingCode
       ? bookingQuery.eq("booking_code", normalizedBookingCode)
       : bookingQuery.eq("id", normalizedBookingId);
 
+    console.log("Querying booking:", { normalizedBookingCode, normalizedBookingId, userId });
+
     const { data: booking, error: fetchError } = await bookingQuery.maybeSingle();
 
     if (fetchError) {
-      console.error("Fetch error:", fetchError.message);
+      console.error("Fetch error:", JSON.stringify({ message: fetchError.message, details: fetchError.details, hint: fetchError.hint, code: fetchError.code }));
       return errorResponse("Database error", 500);
     }
 
@@ -79,12 +75,36 @@ Deno.serve(async (req) => {
       return errorResponse("Booking not found", 404);
     }
 
+    // Resolve names separately to avoid PostgREST join issues
+    let experienceName = "";
+    let podName = "";
+    let eventName = "";
+    let eventDate = "";
+
+    if (booking.experience_id) {
+      const { data: exp } = await supabase.from("experiences").select("name").eq("id", booking.experience_id).maybeSingle();
+      experienceName = exp?.name || "";
+    }
+    if (booking.pod_id) {
+      const { data: pd } = await supabase.from("pods").select("name").eq("id", booking.pod_id).maybeSingle();
+      podName = pd?.name || "";
+    }
+    if (booking.event_id) {
+      const { data: ev } = await supabase.from("timeslot_events").select("name, event_date").eq("id", booking.event_id).maybeSingle();
+      eventName = ev?.name || "";
+      eventDate = ev?.event_date || "";
+    }
+
     // Verify user belongs to the booking's organization
     if (booking.organization_id) {
-      const { data: isMember } = await supabase.rpc("is_org_member", {
-        _user_id: userId,
-        _org_id: booking.organization_id,
+      const { data: isMember, error: rpcError } = await supabase.rpc("is_org_member", {
+        request_user_id: userId,
+        request_organization_id: booking.organization_id,
       });
+      if (rpcError) {
+        console.error("RPC error:", rpcError.message);
+        return errorResponse("Database error", 500);
+      }
       if (!isMember) {
         return errorResponse("Unauthorized", 403);
       }
@@ -97,13 +117,13 @@ Deno.serve(async (req) => {
         already_checked_in: true,
         booking: {
           id: booking.id,
-          booking_code: (booking as any).booking_code || "",
+          booking_code: booking.booking_code || "",
           guest_name: booking.guest_name,
           timeslot: booking.timeslot,
-          experience: (booking as any).experiences?.name || "",
-          pod: (booking as any).pods?.name || "",
-          event_name: (booking as any).timeslot_events?.name || "",
-          event_date: (booking as any).timeslot_events?.event_date || "",
+          experience: experienceName,
+          pod: podName,
+          event_name: eventName,
+          event_date: eventDate,
           checked_in_at: booking.checked_in_at,
         },
       });
@@ -125,13 +145,13 @@ Deno.serve(async (req) => {
       already_checked_in: false,
       booking: {
         id: booking.id,
-        booking_code: (booking as any).booking_code || "",
+        booking_code: booking.booking_code || "",
         guest_name: booking.guest_name,
         timeslot: booking.timeslot,
-        experience: (booking as any).experiences?.name || "",
-        pod: (booking as any).pods?.name || "",
-        event_name: (booking as any).timeslot_events?.name || "",
-        event_date: (booking as any).timeslot_events?.event_date || "",
+        experience: experienceName,
+        pod: podName,
+        event_name: eventName,
+        event_date: eventDate,
         checked_in_at: new Date().toISOString(),
       },
     });

@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { format } from 'date-fns';
 import { z } from 'zod';
-import { CalendarDays, Clock, Check, Loader2, AlertCircle, Film, ChevronLeft, ChevronDown } from 'lucide-react';
+import QRCode from 'qrcode';
+import { CalendarDays, Clock, Check, Loader2, AlertCircle, Film, ChevronLeft, ChevronDown, ScanLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -127,6 +128,39 @@ function StepIndicator({ currentStep, singleExperience, hasMultipleDates, isWait
   );
 }
 
+/** Renders the guest's QR check-in code on the confirmation screen.
+ *  Data format: poetics-booking:{booking_id} — scanned by operator check-in. */
+function QrCheckinCode({ bookingId, bookingCode }: { bookingId: string; bookingCode: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    const qrData = `poetics-booking:${bookingId}`;
+    QRCode.toCanvas(canvasRef.current, qrData, {
+      width: 200,
+      margin: 2,
+      color: { dark: '#000000', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    }).catch(console.error);
+  }, [bookingId]);
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className="rounded-xl border-2 border-border bg-white p-4 shadow-sm">
+        <canvas ref={canvasRef} className="block" />
+      </div>
+      <div className="flex flex-col items-center gap-1">
+        <p className="text-xs text-muted-foreground uppercase tracking-wider">Check-in Code</p>
+        <p className="text-3xl font-bold font-mono tracking-[0.3em] text-foreground">{bookingCode}</p>
+      </div>
+      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+        <ScanLine className="w-3.5 h-3.5" />
+        Show this QR code or 6-digit code at check-in
+      </p>
+    </div>
+  );
+}
+
 export default function BookingPage() {
   const { token, status: routeStatus } = useParams<{ token: string; status?: string }>();
 
@@ -157,6 +191,8 @@ export default function BookingPage() {
   const [consentMinorLabel, setConsentMinorLabel] = useState('I am the parent or legal guardian. I have read the Consent & Liability Release and agree on behalf of the minor, assuming full responsibility for their supervision and safety.');
 
   const [confirmedBooking, setConfirmedBooking] = useState<{
+    booking_id: string;
+    booking_code: string;
     guest_name: string;
     timeslot: string;
     experience: string;
@@ -204,10 +240,11 @@ export default function BookingPage() {
 
   const fetchAvailability = useCallback(async () => {
     try {
+      const clientLocalTime = `${String(new Date().getHours()).padStart(2,'0')}:${String(new Date().getMinutes()).padStart(2,'0')}`;
       const res = await fetch(`${SUPABASE_URL}/functions/v1/get-availability`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ token, client_local_time: clientLocalTime }),
       });
       if (!res.ok) {
         const data = await res.json();
@@ -285,6 +322,8 @@ export default function BookingPage() {
           const data = await res.json();
           if (data.booking) {
             setConfirmedBooking({
+              booking_id: data.booking.booking_id,
+              booking_code: data.booking.booking_code,
               guest_name: data.booking.guest_name,
               timeslot: data.booking.timeslot,
               experience: data.booking.experience,
@@ -406,7 +445,15 @@ export default function BookingPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Booking failed');
-      setConfirmedBooking(data.booking);
+      setConfirmedBooking({
+        booking_id: data.booking.booking_id,
+        booking_code: data.booking.booking_code,
+        guest_name: data.booking.guest_name,
+        timeslot: data.booking.timeslot,
+        experience: data.booking.experience,
+        event_date: data.booking.event_date,
+        event_name: data.booking.event_name,
+      });
       setStep('confirmed');
     } catch (error: unknown) {
       setStep('details');
@@ -487,7 +534,11 @@ export default function BookingPage() {
           </div>
           <h2 className="text-2xl font-bold text-foreground mb-2">You're Booked!</h2>
           <p className="text-muted-foreground mb-8">Your spot has been reserved. See you there!</p>
-          <Card className="w-full border-border">
+
+          {/* QR Code for Check-in */}
+          <QrCheckinCode bookingId={confirmedBooking.booking_id} bookingCode={confirmedBooking.booking_code} />
+
+          <Card className="w-full border-border mt-6">
             <CardContent className="p-6 space-y-4 text-left">
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Event</p>

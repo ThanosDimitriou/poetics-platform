@@ -1,9 +1,10 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { Html5Qrcode } from 'html5-qrcode';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { CheckCircle2, AlertCircle, UserCheck, Clock, Film, Monitor, Loader2, KeyRound } from 'lucide-react';
+import { CheckCircle2, AlertCircle, UserCheck, Clock, Film, Monitor, Loader2, KeyRound, ScanLine, ScanText } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -30,6 +31,30 @@ interface CheckinResult {
 }
 
 type ScanState = 'idle' | 'loading' | 'success' | 'already' | 'error';
+type InputMode = 'scan' | 'manual';
+
+/** Parse a scanned QR string. Supports:
+ *  - poetics-booking:{booking_id}
+ *  - 6-digit numeric booking code (standalone) */
+function parseScannedData(raw: string): { booking_id?: string; booking_code?: string } | null {
+  const trimmed = raw.trim();
+  // Format: poetics-booking:<uuid>
+  const bookingMatch = trimmed.match(/^poetics-booking:(.+)$/);
+  if (bookingMatch) {
+    return { booking_id: bookingMatch[1] };
+  }
+  // Plain 6-digit code
+  const codeMatch = trimmed.match(/^(\d{6})$/);
+  if (codeMatch) {
+    return { booking_code: codeMatch[1] };
+  }
+  // Try to extract any 6-digit substring
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 6) {
+    return { booking_code: digits };
+  }
+  return null;
+}
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) {
@@ -44,40 +69,46 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
   const [result, setResult] = useState<CheckinResult | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [bookingCode, setBookingCode] = useState('');
+  const [inputMode, setInputMode] = useState<InputMode>('scan');
+  const [cameraError, setCameraError] = useState('');
+  const [cameraState, setCameraState] = useState<'starting' | 'running' | 'error'>('starting');
+  const [resetKey, setResetKey] = useState(0);
+
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const scannerDivId = 'qr-scanner-viewport';
 
   const resetState = useCallback(() => {
     setScanState('idle');
     setResult(null);
     setErrorMsg('');
     setBookingCode('');
+    setCameraError('');
+    setCameraState('starting');
+    setResetKey(k => k + 1);
   }, []);
 
   const handleOpenChange = useCallback((nextOpen: boolean) => {
-    if (!nextOpen) resetState();
+    if (!nextOpen) {
+      resetState();
+    }
     onOpenChange(nextOpen);
   }, [onOpenChange, resetState]);
 
-  const handleCheckin = useCallback(async () => {
-    const normalizedCode = bookingCode.replace(/\D/g, '').slice(0, 6);
-    if (normalizedCode.length !== 6) {
-      setErrorMsg('Enter a valid 6-digit code.');
-      setScanState('error');
-      return;
-    }
-
+  const handleCheckinWithData = useCallback(async (parsed: { booking_id?: string; booking_code?: string }) => {
     setScanState('loading');
     setErrorMsg('');
 
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData?.session?.access_token;
-
-      if (!accessToken) {
-        throw new Error('You must be logged in to check in guests.');
-      }
+      if (!accessToken) throw new Error('You must be logged in to check in guests.');
 
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
       const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+      const body: Record<string, string> = {};
+      if (parsed.booking_id) body.booking_id = parsed.booking_id;
+      if (parsed.booking_code) body.booking_code = parsed.booking_code;
 
       const response = await fetch(`${supabaseUrl}/functions/v1/checkin-booking`, {
         method: 'POST',
@@ -86,7 +117,7 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
           'Authorization': `Bearer ${accessToken}`,
           'apikey': anonKey,
         },
-        body: JSON.stringify({ booking_code: normalizedCode }),
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) {
@@ -106,7 +137,77 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
       setErrorMsg(getErrorMessage(error, 'Failed to check in'));
       setScanState('error');
     }
-  }, [bookingCode]);
+  }, []);
+
+  // --- Camera QR Scanner ---
+  useEffect(() => {
+    if (!open || inputMode !== 'scan') return;
+
+    let active = true;
+    let scanner: Html5Qrcode | null = null;
+
+    const startScanner = async () => {
+      // Wait for the DOM element to be rendered
+      await new Promise(r => setTimeout(r, 150));
+      if (!active || !document.getElementById(scannerDivId)) return;
+
+      scanner = new Html5Qrcode(scannerDivId);
+      scannerRef.current = scanner;
+
+      try {
+        setCameraError('');
+        setCameraState('starting');
+        await scanner.start(
+          { facingMode: 'environment' },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 },
+            aspectRatio: 1,
+          },
+          (decodedText: string) => {
+            if (!active) return;
+            setCameraState('running');
+            const parsed = parseScannedData(decodedText);
+            if (parsed) {
+              try { scanner.stop().catch(() => {}); } catch {}
+              if (active) {
+                void handleCheckinWithData(parsed);
+              }
+            }
+          },
+          () => {
+            // QR scan tick - no decoded result yet
+          },
+        );
+      } catch (err: any) {
+        if (active) {
+          console.error('Camera error:', err);
+          setCameraState('error');
+          setCameraError(err?.message || 'Could not access camera. Try manual entry instead.');
+        }
+      }
+    };
+
+    startScanner();
+
+    return () => {
+      active = false;
+      if (scanner) {
+        try { scanner.stop().catch(() => {}); } catch {}
+      }
+      scannerRef.current = null;
+    };
+  }, [open, inputMode, resetKey, handleCheckinWithData]);
+
+  const handleManualCheckin = useCallback(async () => {
+    const normalizedCode = bookingCode.replace(/\D/g, '').slice(0, 6);
+    if (normalizedCode.length !== 6) {
+      setErrorMsg('Enter a valid 6-digit code.');
+      setScanState('error');
+      return;
+    }
+    await handleCheckinWithData({ booking_code: normalizedCode });
+  }, [bookingCode, handleCheckinWithData]);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -116,11 +217,70 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
             <KeyRound className="w-5 h-5" />
             Guest Check-in
           </DialogTitle>
-          <DialogDescription>Enter the guest&apos;s 6-digit booking code from their confirmation email.</DialogDescription>
+          <DialogDescription>
+            {inputMode === 'scan'
+              ? 'Point the camera at the guest\'s QR code.'
+              : 'Enter the guest\'s 6-digit booking code from their confirmation email.'}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col items-center gap-4">
+          {/* Mode toggle */}
           {scanState === 'idle' && (
+            <div className="flex w-full rounded-lg bg-muted p-1">
+              <button
+                onClick={() => setInputMode('scan')}
+                className={cn(
+                  'flex-1 flex items-center justify-center gap-1.5 rounded-md py-2 text-sm font-medium transition-colors',
+                  inputMode === 'scan' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <ScanLine className="w-4 h-4" /> Scan QR
+              </button>
+              <button
+                onClick={() => setInputMode('manual')}
+                className={cn(
+                  'flex-1 flex items-center justify-center gap-1.5 rounded-md py-2 text-sm font-medium transition-colors',
+                  inputMode === 'manual' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <ScanText className="w-4 h-4" /> Enter Code
+              </button>
+            </div>
+          )}
+
+          {/* Camera scanner viewport */}
+          {scanState === 'idle' && inputMode === 'scan' && (
+            <div className="w-full space-y-3">
+              {cameraError ? (
+                <div className="flex flex-col items-center gap-3 py-4">
+                  <div className="flex items-center gap-3 p-3 rounded-lg border border-destructive/30 bg-destructive/10 w-full">
+                    <AlertCircle className="w-5 h-5 text-destructive flex-shrink-0" />
+                    <p className="text-sm text-muted-foreground">{cameraError}</p>
+                  </div>
+                  <Button variant="outline" onClick={() => setInputMode('manual')} className="w-full">
+                    <ScanText className="w-4 h-4 mr-2" /> Enter Code Manually
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div
+                    id={scannerDivId}
+                    className="w-full aspect-square rounded-lg overflow-hidden bg-muted"
+                  />
+                  {cameraState === 'starting' && (
+                    <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground py-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Starting camera…
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Manual code entry */}
+          {scanState === 'idle' && inputMode === 'manual' && (
             <div className="w-full space-y-3">
               <p className="text-sm text-muted-foreground">
                 Ask the guest for their 6-digit code and enter it below.
@@ -129,14 +289,14 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
                 placeholder="123456"
                 value={bookingCode}
                 onChange={(e) => setBookingCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                onKeyDown={(e) => e.key === 'Enter' && void handleCheckin()}
+                onKeyDown={(e) => e.key === 'Enter' && void handleManualCheckin()}
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={6}
                 autoFocus
                 className="text-center text-2xl font-semibold tracking-[0.4em]"
               />
-              <Button onClick={() => void handleCheckin()} className="w-full" disabled={bookingCode.length !== 6}>
+              <Button onClick={() => void handleManualCheckin()} className="w-full" disabled={bookingCode.length !== 6}>
                 <UserCheck className="w-4 h-4 mr-2" /> Check In
               </Button>
             </div>

@@ -6,7 +6,8 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type",
 };
 
-const SENDER_DOMAIN = "notify.poeticsvr.com";
+// FROM_DOMAIN must be verified in your Resend dashboard.
+const FROM_DOMAIN = "notify.poeticsvr.com";
 
 function renderBookingEmail(data: {
   guest_name: string;
@@ -242,12 +243,10 @@ Deno.serve(async (req) => {
       queue_name: "transactional_emails",
       payload: {
         to: recipientEmail,
-        from: `Poetics <bookings@${SENDER_DOMAIN}>`,
-        sender_domain: SENDER_DOMAIN,
+        from: `Poetics <bookings@${FROM_DOMAIN}>`,
         subject: `Booking Confirmed – ${event_name || experience || "Your Experience"}`,
         html,
         text: `Hi ${guest_name}, your booking is confirmed! Experience: ${experience}, Date: ${event_date || "TBD"}, Time: ${timeslot}. Your 6-digit check-in code is ${booking_code}. Booking reference: ${booking_id}.`,
-        purpose: "transactional",
         label: "booking-confirmation",
         message_id: messageId,
         idempotency_key: messageId,
