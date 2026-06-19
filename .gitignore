@@ -12,5 +12,6 @@ apps/headset-android/**/build/
 apps/headset-android/local.properties
 supabase/.temp/
 supabase/.branches/
-.agents/
-skills-lock.json
+.agents/*
+!.agents/skills/
+!.agents/skills/**
