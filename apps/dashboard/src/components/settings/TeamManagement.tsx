@@ -200,19 +200,46 @@ export function TeamManagement({ organizationId, currentUserId }: TeamManagement
         // User doesn't exist yet — store pending invitation with token + send email
         const token = genToken();
         const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+        const normalizedEmail = inviteEmail.trim().toLowerCase();
 
-        const { error: pendingError } = await supabase
+        // Check for existing pending invitation (avoid onConflict mismatch with lower(email) index)
+        const { data: existingInvite } = await supabase
           .from('pending_invitations')
-          .upsert({
-            email: inviteEmail.trim().toLowerCase(),
-            organization_id: organizationId,
-            role: inviteRole,
-            display_name: inviteDisplayName.trim() || null,
-            invited_by: currentUserId,
-            token,
-            expires_at: expiresAt,
-            created_via: 'org',
-          }, { onConflict: 'email,organization_id' });
+          .select('id')
+          .eq('email', normalizedEmail)
+          .eq('organization_id', organizationId)
+          .maybeSingle();
+
+        let pendingError = null;
+        if (existingInvite) {
+          // Update existing invitation (refresh token + expiry, update role/name)
+          const { error } = await supabase
+            .from('pending_invitations')
+            .update({
+              role: inviteRole,
+              display_name: inviteDisplayName.trim() || null,
+              invited_by: currentUserId,
+              token,
+              expires_at: expiresAt,
+            })
+            .eq('id', existingInvite.id);
+          pendingError = error;
+        } else {
+          // Insert new invitation
+          const { error } = await supabase
+            .from('pending_invitations')
+            .insert({
+              email: normalizedEmail,
+              organization_id: organizationId,
+              role: inviteRole,
+              display_name: inviteDisplayName.trim() || null,
+              invited_by: currentUserId,
+              token,
+              expires_at: expiresAt,
+              created_via: 'org',
+            });
+          pendingError = error;
+        }
 
         if (pendingError) throw pendingError;
 
