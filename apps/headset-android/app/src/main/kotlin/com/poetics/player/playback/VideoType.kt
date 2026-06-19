@@ -34,39 +34,7 @@ enum class VideoType {
     val usesImmersiveActivity: Boolean
         get() = this != FLAT
 
-    companion object {
-        /**
-         * Detect video type from the filename.
-         *
-         * Convention: any file whose name (without extension) contains "_360"
-         * is treated as spherical equirectangular.
-         *
-         * Examples:
-         *   "underwater_360.mp4"     → SPHERICAL_360
-         *   "reef_360_hq.mp4"       → SPHERICAL_360
-         *   "echoes_of_the_deep.mp4" → FLAT
-         */
-        fun fromFileName(fileName: String): VideoType {
-            return VideoFormat.fromPath(fileName).videoType
-        }
-
-        /**
-         * Detect video type from the actual file attributes.
-         */
-        fun fromVideoFile(videoFile: File): VideoType {
-            return VideoFormat.fromVideoFile(videoFile).videoType
-        }
-
-        internal fun isLikelyImmersiveDimensions(width: Int, height: Int): Boolean {
-            if (width <= 0 || height <= 0) return false
-
-            val aspectRatio = width.toFloat() / height.toFloat()
-            val isLargeSquare = width >= 3000 && height >= 3000 && aspectRatio in 0.95f..1.05f
-            val isEquirectangular = width >= 1800 && height >= 900 && aspectRatio in 1.85f..2.15f
-
-            return isLargeSquare || isEquirectangular
-        }
-    }
+    companion object
 }
 
 enum class VideoProjection {
@@ -98,9 +66,6 @@ data class VideoFormat(
         get() = videoType.usesImmersiveActivity
 
     companion object {
-        const val EXTRA_PROJECTION = "video_projection"
-        const val EXTRA_STEREO_MODE = "video_stereo_mode"
-
         val FLAT_2D = VideoFormat(VideoProjection.FLAT, VideoStereoMode.MONO)
         val EQUIRECT_360_2D = VideoFormat(VideoProjection.EQUIRECT_360, VideoStereoMode.MONO)
 

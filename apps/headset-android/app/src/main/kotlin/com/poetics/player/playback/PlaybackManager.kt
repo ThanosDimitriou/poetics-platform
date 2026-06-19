@@ -67,10 +67,6 @@ class PlaybackManager(
      */
     var surfaceProvider: PlaybackSurfaceProvider? = null
 
-    // ── Player access (for backward compat with MainViewModel) ──
-
-    fun getPlayer(): ExoPlayer? = null  // ExoPlayer is now owned by UnifiedActivity
-
     override fun reportableSubtitleTracks(): List<String> {
         return reportableSubtitleTracks(currentVideoFileName.value)
     }
@@ -223,12 +219,6 @@ class PlaybackManager(
         _playbackState.value = PlaybackState.ERROR
     }
 
-    /** Update position — called periodically by the heartbeat. */
-    override fun updatePosition() {
-        // In the single-process architecture, position is pushed by
-        // UnifiedActivity via updateFromUnifiedActivity(). No polling needed.
-    }
-
     /** Release the player entirely (call on app shutdown). */
     fun release() {
         currentSubtitlePreferences = SubtitlePreferences()
@@ -236,7 +226,6 @@ class PlaybackManager(
     }
 
     companion object {
-        const val EXTRA_INTRO_VIDEO_FILE_NAMES = "intro_video_file_names"
         private const val TAG = "PlaybackManager"
     }
 }

@@ -23,44 +23,38 @@ class BundledVideoInstaller {
         videoDir: File,
         bundledVideo: BundledVideo,
     ) {
-        // Determine the expected size by streaming through the asset once.
-        // This avoids loading the entire video into memory (which can OOM
-        // on large 360° files during Application.onCreate).
-        val assetSize = context.assets.open(bundledVideo.assetPath).use { input ->
-            var total = 0L
-            val buf = ByteArray(8192)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-            }
-            total
-        }
+        // Quick check: if all target files exist, skip the asset read entirely.
+        val allExist = bundledVideo.targetFileNames.all { File(videoDir, it).exists() }
+        if (allExist) return
 
-        bundledVideo.targetFileNames.forEach { targetFileName ->
-            val targetFile = File(videoDir, targetFileName)
-            if (targetFile.exists() && targetFile.length() == assetSize) {
-                return@forEach
-            }
-
-            val tempFile = File(videoDir, "$targetFileName.tmp")
+        // Write the asset to a single staging file (single read), then copy to
+        // each target that is missing or has a size mismatch.  This avoids the
+        // old approach of streaming the asset once for size and once more per
+        // missing target — cutting IO in half on large 360° videos.
+        val stagingFile = File(videoDir, "${bundledVideo.assetPath.substringAfterLast('/')}.staging")
+        try {
             context.assets.open(bundledVideo.assetPath).use { input ->
-                tempFile.outputStream().buffered().use { output ->
+                stagingFile.outputStream().buffered().use { output ->
                     input.copyTo(output)
                 }
             }
+            val assetSize = stagingFile.length()
 
-            if (targetFile.exists() && !targetFile.delete()) {
-                tempFile.delete()
-                error("Failed to replace bundled video at ${targetFile.absolutePath}")
+            bundledVideo.targetFileNames.forEach { targetFileName ->
+                val targetFile = File(videoDir, targetFileName)
+                if (targetFile.exists() && targetFile.length() == assetSize) {
+                    return@forEach
+                }
+
+                if (targetFile.exists() && !targetFile.delete()) {
+                    error("Failed to replace bundled video at ${targetFile.absolutePath}")
+                }
+
+                stagingFile.copyTo(targetFile, overwrite = true)
+                Log.i(TAG, "Installed bundled video ${bundledVideo.assetPath} -> ${targetFile.absolutePath}")
             }
-
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
-            }
-
-            Log.i(TAG, "Installed bundled video ${bundledVideo.assetPath} -> ${targetFile.absolutePath}")
+        } finally {
+            stagingFile.delete()
         }
     }
 

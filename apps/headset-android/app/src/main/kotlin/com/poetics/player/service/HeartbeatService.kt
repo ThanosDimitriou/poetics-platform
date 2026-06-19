@@ -339,10 +339,6 @@ class HeartbeatService : Service() {
                 }
 
                 try {
-                    // Update playback position (on Main thread — ExoPlayer requirement) before sending heartbeat
-                    withContext(Dispatchers.Main) {
-                        playbackManager.updatePosition()
-                    }
 
                     val response = sendHeartbeat()
                     if (response != null) {
@@ -492,20 +488,9 @@ class HeartbeatService : Service() {
     private fun startImmediateHeartbeatOnStateChange() {
         immediateHeartbeatJob?.cancel()
         immediateHeartbeatJob = playbackManager.playbackState
-            .filter {
-                it == PlaybackState.LOADING ||
-                        it == PlaybackState.PLAYING ||
-                        it == PlaybackState.PAUSED ||
-                        it == PlaybackState.FINISHED ||
-                        it == PlaybackState.IDLE ||
-                        it == PlaybackState.ERROR
-            }
             .onEach {
                 Log.i(TAG, "Playback → ${it.wireValue} — sending immediate heartbeat")
                 try {
-                    withContext(Dispatchers.Main) {
-                        playbackManager.updatePosition()
-                    }
                     sendHeartbeat()
                 } catch (e: Exception) {
                     Log.w(TAG, "Immediate heartbeat failed: ${e.message}")
@@ -520,9 +505,6 @@ class HeartbeatService : Service() {
             .onEach { state ->
                 Log.i(TAG, "Connection → ${state.name.lowercase()} — sending immediate heartbeat")
                 try {
-                    withContext(Dispatchers.Main) {
-                        playbackManager.updatePosition()
-                    }
                     sendHeartbeat()
                 } catch (e: Exception) {
                     Log.w(TAG, "Immediate connection heartbeat failed: ${e.message}")

@@ -40,7 +40,7 @@ class AndroidBatteryInfoProvider(private val context: Context) : BatteryInfoProv
             val tempCelsius = if (tempRaw > 0) tempRaw / 10f else null
 
             BatteryInfo(
-                percent = if (percent != null && percent in 1..100) percent else null,
+                percent = if (percent != null && percent in 0..100) percent else null,
                 isCharging = isCharging,
                 temperatureCelsius = tempCelsius,
             )

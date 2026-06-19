@@ -145,7 +145,6 @@ private class SupabaseChannelHandle(private val ch: RealtimeChannel) : ChannelHa
     override suspend fun unsubscribe() {
         presenceSubscription?.cancel()
         presenceSubscription = null
-        presenceScope.cancel()
         ch.unsubscribe()
     }
 

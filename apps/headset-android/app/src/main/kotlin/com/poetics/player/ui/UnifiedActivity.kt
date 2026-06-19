@@ -75,7 +75,9 @@ import com.poetics.player.playback.VideoStereoMode
 import com.poetics.player.service.HeartbeatService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -216,6 +218,8 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     // ── Misc ────────────────────────────────────────────────
 
     private val handler = Handler(Looper.getMainLooper())
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var pairingJob: Job? = null
     private lateinit var kioskManager: KioskManager
     private val mainViewModel: MainViewModel by lazy {
         MainViewModel(application)
@@ -231,8 +235,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
     override fun registerFeatures(): List<SpatialFeature> = listOf(VRFeature(this))
 
     override fun registerPanels(): List<PanelRegistration> {
-        Log.i(TAG, "registerPanels() — registering ${6} panels")
-        return listOf(
+        val panels = listOf(
             // Lobby environment sphere (equirectangular image)
             VideoSurfacePanelRegistration(
                 LOBBY_ENV_PANEL_ID,
@@ -299,6 +302,8 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
                 { UIPanelSettings() },
             ),
         )
+        Log.i(TAG, "registerPanels() — registering ${panels.size} panels")
+        return panels
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -311,8 +316,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         currentScene = if (runBlocking { app.secureStorage.hasToken() }) SceneState.LOBBY else SceneState.PAIRING
 
         // Watch playback state changes to switch scenes
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        scope.launch {
+        activityScope.launch {
             app.playbackManager.playbackState.collect { state ->
                 when (state) {
                     PlaybackState.LOADING, PlaybackState.PLAYING, PlaybackState.PAUSED -> {
@@ -331,6 +335,11 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
                     }
                 }
             }
+        }
+
+        // Observe pod ID asynchronously (avoids runBlocking on main thread)
+        activityScope.launch {
+            mainViewModel.podId.collect { lobbyPodId = it }
         }
     }
 
@@ -455,6 +464,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         handler.removeCallbacks(statusUpdater)
         handler.removeCallbacks(lifecyclePauseRunnable)
         cancelCompletionFallback()
+        activityScope.cancel()
 
         exoPlayer?.release()
         exoPlayer = null
@@ -824,7 +834,7 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
 
     private fun updateLobbyData() {
         val app = application as PoeticsApp
-        lobbyPodId = runBlocking { app.secureStorage.getPodId() }
+        // lobbyPodId is updated asynchronously via activityScope observer in onCreate()
         val realtimeState = app.realtimeManager.connectionState.value
         lobbyConnectionStatus = when (realtimeState) {
             com.poetics.player.realtime.ConnectionState.CONNECTED -> "Live connected"
@@ -1172,8 +1182,9 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
         if (code.length != 6) return
         pairingStatusText?.visibility = View.GONE
 
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        scope.launch {
+        // Cancel any previous pairing attempt to avoid duplicate flow collectors
+        pairingJob?.cancel()
+        pairingJob = activityScope.launch {
             try {
                 pairingButton?.text = "Pairing..."
                 pairingButton?.isEnabled = false
@@ -1192,8 +1203,8 @@ class UnifiedActivity : AppSystemActivity(), PlaybackSurfaceProvider {
             }
         }
 
-        // Watch for pairing errors
-        scope.launch {
+        // Watch for pairing errors (reuses the same activityScope — cancelled on next attempt or onDestroy)
+        activityScope.launch {
             mainViewModel.pairingError.collect { error ->
                 if (error != null) {
                     pairingStatusText?.text = error

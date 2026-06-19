@@ -37,37 +37,6 @@ object SubtitleResolver {
 
     private val SUBTITLE_EXTENSIONS = listOf("srt", "vtt")
 
-    fun findSidecarFile(videoFileName: String): File? {
-        return findSidecarFile(videoFileName, File(Constants.VIDEO_DIR))
-    }
-
-    internal fun findSidecarFile(videoFileName: String, videoDir: File): File? {
-        return discoverSidecars(videoFileName, videoDir).firstOrNull()?.file
-    }
-
-    /**
-     * Given a video file name, look for a matching .srt or .vtt file in VIDEO_DIR.
-     *
-     * @param videoFileName e.g. "echoes_of_the_deep.mp4"
-     * @return MediaItem.SubtitleConfiguration or null if no sidecar found
-     */
-    fun findSidecar(videoFileName: String): MediaItem.SubtitleConfiguration? {
-        return findSidecar(videoFileName, File(Constants.VIDEO_DIR))
-    }
-
-    internal fun findSidecar(
-        videoFileName: String,
-        videoDir: File,
-    ): MediaItem.SubtitleConfiguration? {
-        val sidecar = discoverSidecars(videoFileName, videoDir).firstOrNull() ?: return null
-        Log.i(
-            TAG,
-            "Sidecar candidate for $videoFileName: ${sidecar.file.absolutePath} " +
-                "length=${sidecar.file.length()} canRead=${sidecar.file.canRead()} mimeType=${sidecar.mimeType}"
-        )
-        return subtitleConfigurationFor(sidecar)
-    }
-
     fun preparePlayback(
         videoFileName: String,
         preferences: SubtitlePreferences,
@@ -100,35 +69,6 @@ object SubtitleResolver {
         }
 
         return PreparedSubtitleMedia(mediaItemBuilder.build(), sidecars)
-    }
-
-    fun mediaItemForVideo(videoFileName: String): MediaItem {
-        return mediaItemForVideo(videoFileName, File(Constants.VIDEO_DIR))
-    }
-
-    internal fun mediaItemForVideo(videoFileName: String, videoDir: File): MediaItem {
-        return mediaItemForVideo(videoFileName, videoDir, videoUri(videoFileName, videoDir))
-    }
-
-    internal fun mediaItemForVideo(
-        videoFileName: String,
-        videoDir: File,
-        videoUri: Uri,
-    ): MediaItem {
-        val mediaItemBuilder = MediaItem.Builder().setUri(videoUri)
-
-        findSidecar(videoFileName, videoDir)?.let { subtitle ->
-            Log.i(TAG, "Sidecar subtitle found for $videoFileName")
-            mediaItemBuilder.setSubtitleConfigurations(listOf(subtitle))
-        } ?: Log.i(TAG, "No sidecar subtitle found for $videoFileName in ${videoDir.absolutePath}")
-
-        return mediaItemBuilder.build().also { mediaItem ->
-            Log.i(
-                TAG,
-                "MediaItem for $videoFileName has " +
-                    "${mediaItem.localConfiguration?.subtitleConfigurations?.size ?: 0} subtitle configuration(s)"
-            )
-        }
     }
 
     internal fun discoverSidecars(videoFileName: String, videoDir: File): List<SidecarSubtitleAsset> {
@@ -214,9 +154,8 @@ object SubtitleResolver {
     }
 
     internal fun listVideoFiles(videoDir: File): List<String> {
-        val dir = videoDir
-        if (!dir.exists() || !dir.isDirectory) return emptyList()
-        return dir.listFiles()
+        if (!videoDir.exists() || !videoDir.isDirectory) return emptyList()
+        return videoDir.listFiles()
             ?.filter { it.isFile && it.extension.lowercase() in listOf("mp4", "mkv", "webm") }
             ?.map { it.name }
             ?.sorted()
@@ -240,13 +179,8 @@ object SubtitleResolver {
         }
     }
 
-    private fun normalizeLanguageTag(value: String?): String? {
-        return value
-            ?.trim()
-            ?.replace('_', '-')
-            ?.lowercase()
-            ?.takeUnless { it.isBlank() || it == "auto" }
-    }
+    private fun normalizeLanguageTag(value: String?): String? =
+        LanguageUtils.normalize(value)
 
     private fun extensionPriority(extension: String): Int {
         return SUBTITLE_EXTENSIONS.indexOf(extension.lowercase()).let { if (it >= 0) it else SUBTITLE_EXTENSIONS.size }

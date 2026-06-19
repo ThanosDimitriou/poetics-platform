@@ -33,6 +33,5 @@ interface PlaybackStateSource {
     val positionSeconds: StateFlow<Int>
     val durationSeconds: StateFlow<Int>
     val currentExperienceId: StateFlow<String?>
-    fun updatePosition()
     fun reportableSubtitleTracks(): List<String>
 }

@@ -492,10 +492,6 @@ class RealtimeManager(
             Log.w(TAG, "broadcastTelemetry() — missing deviceId, skipping")
             return
         }
-        // Refresh position from the VR bridge (or ExoPlayer) before reading.
-        // Without this, positionSeconds only updates on the 5s heartbeat tick,
-        // causing the dashboard timeline to appear stuck between heartbeats.
-        refreshPlaybackPosition()
 
         val state = playbackManager.playbackState.value
         val battery = getBatteryInfo()
@@ -529,14 +525,6 @@ class RealtimeManager(
         ch.broadcast(event = "telemetry", payload)
         Log.i(TAG, "[RT] telemetry send result: ok source=$source state=${state.wireValue}")
         Log.d(TAG, "broadcastTelemetry: sent ✓")
-    }
-
-    private suspend fun refreshPlaybackPosition() {
-        try {
-            withContext(Dispatchers.Main) { playbackManager.updatePosition() }
-        } catch (_: IllegalStateException) {
-            playbackManager.updatePosition()
-        }
     }
 
     // ── Helpers ──────────────────────────────────────────────
