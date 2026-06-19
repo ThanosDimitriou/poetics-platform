@@ -7,17 +7,15 @@ package com.poetics.player
 object Constants {
 
     // ── Supabase ────────────────────────────────────────────
-    const val SUPABASE_URL = "https://dwgifesmojknuwjgdxgc.supabase.co"
-
-    const val SUPABASE_ANON_KEY =
-        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
-        "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3Z2lmZXNtb2prbnV3amdkeGdjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2ODk1MzAsImV4cCI6MjA5NzI2NTUzMH0." +
-        "PxbofTfAAk3j9e80_w4NZ6grzgQGm75T2ShsN7ESXu0"
+    // Values injected by Gradle product flavors (local / prod).
+    // See app/build.gradle.kts → productFlavors for the actual URLs.
+    val SUPABASE_URL: String = BuildConfig.SUPABASE_URL
+    val SUPABASE_ANON_KEY: String = BuildConfig.SUPABASE_ANON_KEY
 
     // ── Edge Function URLs ──────────────────────────────────
-    const val HEARTBEAT_URL = "$SUPABASE_URL/functions/v1/device-heartbeat"
-    const val ACK_URL       = "$SUPABASE_URL/functions/v1/device-ack-command"
-    const val PAIR_URL      = "$SUPABASE_URL/functions/v1/pair-device"
+    val HEARTBEAT_URL = "$SUPABASE_URL/functions/v1/device-heartbeat"
+    val ACK_URL       = "$SUPABASE_URL/functions/v1/device-ack-command"
+    val PAIR_URL      = "$SUPABASE_URL/functions/v1/pair-device"
 
     // ── Video ───────────────────────────────────────────────
     const val VIDEO_DIR = "/sdcard/PoeticsVideos/"

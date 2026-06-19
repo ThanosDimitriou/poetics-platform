@@ -21,6 +21,36 @@ android {
         manifestPlaceholders["appLabel"] = "Poetics Player"
     }
 
+    // ── Environment flavors ─────────────────────────────────
+    // local  → Supabase running on the developer's machine (LAN)
+    // prod   → Production Supabase project (dwgifesmojknuwjgdxgc)
+    flavorDimensions += "environment"
+    productFlavors {
+        create("local") {
+            dimension = "environment"
+            applicationIdSuffix = ".local"
+            versionNameSuffix = "-local"
+            manifestPlaceholders["appLabel"] = "Poetics Local"
+            // ── CHANGE_ME: Replace with your machine's LAN IP ──
+            buildConfigField("String", "SUPABASE_URL", "\"http://172.20.10.3:54321\"")
+            buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0\"")
+        }
+        create("prod") {
+            dimension = "environment"
+            isDefault = true
+            buildConfigField(
+                "String", "SUPABASE_URL",
+                "\"https://dwgifesmojknuwjgdxgc.supabase.co\""
+            )
+            buildConfigField(
+                "String", "SUPABASE_ANON_KEY",
+                "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
+                "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3Z2lmZXNtb2prbnV3amdkeGdjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2ODk1MzAsImV4cCI6MjA5NzI2NTUzMH0." +
+                "PxbofTfAAk3j9e80_w4NZ6grzgQGm75T2ShsN7ESXu0\""
+            )
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
