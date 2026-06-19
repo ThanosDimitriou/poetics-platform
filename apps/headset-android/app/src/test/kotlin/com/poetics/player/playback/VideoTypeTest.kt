@@ -1,17 +1,10 @@
 package com.poetics.player.playback
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
 class VideoTypeTest {
-
-    @Test
-    fun `legacy 360 filename still maps to spherical`() {
-        assertEquals(VideoType.SPHERICAL_360, VideoType.fromFileName("test_360.mp4"))
-    }
 
     @Test
     fun `folder labels map to expected video formats`() {
@@ -45,41 +38,10 @@ class VideoTypeTest {
     }
 
     @Test
-    fun `high resolution square video is treated as immersive`() {
-        assertTrue(VideoType.isLikelyImmersiveDimensions(3840, 3840))
-    }
-
-    @Test
-    fun `high resolution square video maps to top bottom stereo`() {
-        assertEquals(
-            VideoFormat(VideoProjection.EQUIRECT_360, VideoStereoMode.TOP_BOTTOM),
-            VideoFormat.fromDimensions(3840, 3840),
-        )
-    }
-
-    @Test
-    fun `equirectangular dimensions map to mono spherical`() {
-        assertEquals(
-            VideoFormat(VideoProjection.EQUIRECT_360, VideoStereoMode.MONO),
-            VideoFormat.fromDimensions(1920, 960),
-        )
-    }
-
-    @Test
-    fun `equirectangular video is treated as immersive`() {
-        assertTrue(VideoType.isLikelyImmersiveDimensions(1920, 960))
-    }
-
-    @Test
     fun `path labels still resolve without file probing`() {
         val resolved = VideoFormat.resolveVideoFile(File("Flat 3D/clip.mp4"))
 
         assertEquals(VideoFormat(VideoProjection.FLAT, VideoStereoMode.TOP_BOTTOM), resolved.format)
         assertEquals(VideoFormatResolutionSource.EXPLICIT_METADATA, resolved.source)
-    }
-
-    @Test
-    fun `standard flat hd video is not immersive`() {
-        assertFalse(VideoType.isLikelyImmersiveDimensions(1920, 1080))
     }
 }

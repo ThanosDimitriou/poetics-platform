@@ -60,7 +60,6 @@ class FakePlaybackStateSource : PlaybackStateSource {
     fun setPosition(seconds: Int) { _positionSeconds.value = seconds }
     fun setDuration(seconds: Int) { _durationSeconds.value = seconds }
     fun setExperienceId(id: String?) { _currentExperienceId.value = id }
-    override fun updatePosition() { /* no-op in tests */ }
     override fun reportableSubtitleTracks(): List<String> = subtitleTracks
 }
 
