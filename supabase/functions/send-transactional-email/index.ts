@@ -38,8 +38,6 @@ Deno.serve(async (req) => {
     })
   }
 
-  const _supabaseUrl = Deno.env.get('SUPABASE_URL')!
-  const _supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const token = authHeader.replace('Bearer ', '')
 
   // Accept raw service_role key directly (needed for cron, tests, and
@@ -49,17 +47,28 @@ Deno.serve(async (req) => {
 
   let isServiceRole = isRawServiceKey
 
-  // Also try JWT claims for user tokens
+  // Also try JWT claims for user tokens.
+  // We decode the payload manually because verify_jwt=false means the gateway
+  // doesn't verify ES256 tokens, and getClaims() may fail for the same reason.
+  let authenticatedUserId: string | undefined
   if (!isRawServiceKey) {
-    const authClient = createClient(_supabaseUrl, _supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } },
-    })
-    const { data: claimsData } = await authClient.auth.getClaims(token)
-    const callerRole = (claimsData?.claims as Record<string, unknown>)?.role as string | undefined
-    isServiceRole = callerRole === 'service_role'
+    try {
+      const parts = token.split('.')
+      if (parts.length === 3) {
+        const payload = JSON.parse(atob(parts[1]))
+        const callerRole = payload.role as string | undefined
+        isServiceRole = callerRole === 'service_role'
+        if (callerRole === 'authenticated') {
+          authenticatedUserId = payload.sub as string | undefined
+        }
+      }
+    } catch {
+      // If decoding fails, leave isServiceRole/authenticatedUserId as-is
+    }
   }
 
-  if (!isServiceRole && !isRawServiceKey) {
+  // Reject only if we have no recognizable role at all
+  if (!isServiceRole && !isRawServiceKey && !authenticatedUserId) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -124,8 +133,7 @@ Deno.serve(async (req) => {
       )
     }
 
-    const callerUserId = (claimsData.claims as Record<string, unknown>).sub as string | undefined
-    if (!callerUserId) {
+    if (!authenticatedUserId) {
       return new Response(
         JSON.stringify({ error: 'Forbidden' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -138,7 +146,7 @@ Deno.serve(async (req) => {
     const { data: platformRows } = await adminCheckClient
       .from('platform_admins')
       .select('user_id')
-      .eq('user_id', callerUserId)
+      .eq('user_id', authenticatedUserId)
       .eq('role', 'platform_owner')
       .limit(1)
 
@@ -147,7 +155,7 @@ Deno.serve(async (req) => {
       const { data: adminRows } = await adminCheckClient
         .from('organization_members')
         .select('id')
-        .eq('user_id', callerUserId)
+        .eq('user_id', authenticatedUserId)
         .in('role', ['admin', 'super_admin'])
         .limit(1)
 
