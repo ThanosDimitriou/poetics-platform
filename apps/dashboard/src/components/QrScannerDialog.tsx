@@ -183,7 +183,8 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
         if (active) {
           console.error('Camera error:', err);
           setCameraState('error');
-          setCameraError(err?.message || 'Could not access camera. Try manual entry instead.');
+          const message = err instanceof Error ? err.message : 'Could not access camera. Try manual entry instead.';
+          setCameraError(message);
         }
       }
     };
