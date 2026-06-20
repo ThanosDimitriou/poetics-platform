@@ -1,28 +1,19 @@
 package com.poetics.kiosk.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.poetics.kiosk.Constants
 import com.poetics.kiosk.domain.KioskManager
 import com.poetics.kiosk.domain.KioskState
@@ -34,7 +25,7 @@ import com.poetics.kiosk.ui.theme.PoeticsColors
 import kotlinx.coroutines.launch
 
 /**
- * Kiosk admin surface — gated behind a 4-digit PIN (default "0000").
+ * Kiosk admin surface.
  *
  * Admin can:
  *   - List local video files from VIDEO_DIR.
@@ -50,10 +41,6 @@ fun AdminScreen(
     playbackEngine: KioskPlaybackEngine,
     onDismiss: () -> Unit,
 ) {
-    var pinEntered by remember { mutableStateOf(false) }
-    var pinInput by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf(false) }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -70,120 +57,11 @@ fun AdminScreen(
                 .clickable { /* consume click */ }
                 .padding(24.dp),
         ) {
-            if (!pinEntered) {
-                PinGate(
-                    pinInput = pinInput,
-                    pinError = pinError,
-                    onPinChange = { newPin ->
-                        pinInput = newPin
-                        pinError = false
-                        if (newPin.length == 4) {
-                            if (newPin == Constants.ADMIN_DEFAULT_PIN) {
-                                pinEntered = true
-                            } else {
-                                pinError = true
-                                pinInput = ""
-                            }
-                        }
-                    },
-                    onDismiss = onDismiss,
-                )
-            } else {
-                AdminContent(
-                    kioskManager = kioskManager,
-                    playbackEngine = playbackEngine,
-                    onDismiss = onDismiss,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PinGate(
-    pinInput: String,
-    pinError: Boolean,
-    onPinChange: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = "Admin Access",
-            style = MaterialTheme.typography.headlineSmall,
-            color = PoeticsColors.TextPrimary,
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Enter PIN to access kiosk controls",
-            style = MaterialTheme.typography.bodyMedium,
-            color = PoeticsColors.TextSecondary,
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // PIN dots
-        Row(horizontalArrangement = Arrangement.Center) {
-            for (i in 0 until 4) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(PoeticsColors.SurfaceVariant)
-                        .border(
-                            1.dp,
-                            if (pinError) PoeticsColors.Error else PoeticsColors.Border,
-                            RoundedCornerShape(8.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (i < pinInput.length) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(PoeticsColors.Cobalt),
-                        )
-                    }
-                }
-                if (i < 3) Spacer(modifier = Modifier.width(8.dp))
-            }
-        }
-
-        BasicTextField(
-            value = pinInput,
-            onValueChange = { value ->
-                onPinChange(value.filter { it.isDigit() }.take(4))
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            textStyle = TextStyle(color = PoeticsColors.Transparent),
-            cursorBrush = SolidColor(PoeticsColors.Transparent),
-            modifier = Modifier.size(1.dp),
-        )
-
-        if (pinError) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "Incorrect PIN",
-                style = MaterialTheme.typography.bodySmall,
-                color = PoeticsColors.Error,
+            AdminContent(
+                kioskManager = kioskManager,
+                playbackEngine = playbackEngine,
+                onDismiss = onDismiss,
             )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        OutlinedButton(
-            onClick = onDismiss,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = PoeticsColors.TextSecondary,
-            ),
-            shape = RoundedCornerShape(8.dp),
-        ) {
-            Text("Cancel")
         }
     }
 }

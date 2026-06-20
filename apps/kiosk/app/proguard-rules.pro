@@ -16,3 +16,8 @@
 
 # Media3
 -dontwarn androidx.media3.**
+
+# Meta Spatial SDK
+-dontwarn com.meta.spatial.**
+-dontwarn horizonos.**
+-keep class com.meta.spatial.** { *; }

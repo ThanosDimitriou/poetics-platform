@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.meta.spatial.plugin)
 }
 
 android {
@@ -98,6 +99,11 @@ dependencies {
     // Coroutines
     implementation(libs.coroutines.core)
     implementation(libs.coroutines.android)
+
+    // Meta Spatial SDK (immersive 360° video)
+    implementation(libs.meta.spatial.sdk)
+    implementation(libs.meta.spatial.sdk.toolkit)
+    implementation(libs.meta.spatial.sdk.vr)
 
     // DataStore
     implementation(libs.datastore.preferences)

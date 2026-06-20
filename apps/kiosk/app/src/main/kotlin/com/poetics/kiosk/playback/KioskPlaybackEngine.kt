@@ -1,6 +1,7 @@
 package com.poetics.kiosk.playback
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -12,18 +13,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
- * Kiosk playback engine — simplified ExoPlayer wrapper for offline playback.
+ * Kiosk playback engine — handles both flat (in-process ExoPlayer) and
+ * 360°/immersive (launches KioskSpatialPlaybackActivity via Meta Spatial SDK).
  *
- * Extracted safe behavior from the headset app's PlaybackManager:
- *   - Play video files directly from VIDEO_DIR.
- *   - Fullscreen, non-looping, flat video only (no VR/360°).
- *   - On natural end → FINISHED → IDLE.
- *   - Optional sidecar subtitle attachment.
- *
- * No VR, no heartbeat, no dashboard coupling.
+ * Video format is auto-detected from filename and dimensions.
+ *   - Contains "_360" in name → 360°
+ *   - Square high-resolution (≥3000×3000) → 360° top-bottom
+ *   - 2:1 aspect ratio (≥1800×900) → 360° mono
+ *   - Everything else → flat (uses in-process ExoPlayer + PlayerView)
  */
 class KioskPlaybackEngine(
-    context: Context,
+    private val context: Context,
     private val videoDir: File = File(Constants.VIDEO_DIR),
 ) {
     private val appContext = context.applicationContext
@@ -45,13 +45,25 @@ class KioskPlaybackEngine(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    // ── Player ──────────────────────────────────────────────
+    /** True when a 360° video is playing in the spatial activity. */
+    private val _isSpatialPlaying = MutableStateFlow(false)
+    val isSpatialPlaying: StateFlow<Boolean> = _isSpatialPlaying.asStateFlow()
+
+    /** Detected format of the currently playing/loaded video. */
+    private val _currentVideoFormat = MutableStateFlow(VideoFormat.FLAT_2D)
+    val currentVideoFormat: StateFlow<VideoFormat> = _currentVideoFormat.asStateFlow()
+
+    // ── Player (flat only) ──────────────────────────────────
 
     private var player: ExoPlayer? = null
     private var subtitlesEnabled: Boolean = false
 
     /**
      * Start playing a video file from VIDEO_DIR.
+     *
+     * Auto-detects video format:
+     *   - Flat → in-process ExoPlayer with PlayerView
+     *   - 360°/immersive → launches KioskSpatialPlaybackActivity
      *
      * @param videoFileName e.g. "echoes_of_the_deep.mp4"
      * @param enableSubtitles whether to attach sidecar subtitle files
@@ -69,16 +81,63 @@ class KioskPlaybackEngine(
             return false
         }
 
-        // Stop any current playback
+        // Detect video format
+        val format = VideoFormat.fromFile(videoFile)
+        _currentVideoFormat.value = format
+        Log.i(TAG, "Detected format: $format (usesImmersive=${format.usesImmersive})")
+
+        if (format.usesImmersive) {
+            // Launch spatial activity for 360°/immersive video
+            return launchSpatialPlayback(videoFileName, format, enableSubtitles)
+        }
+
+        // Flat video — use in-process ExoPlayer
+        return startFlatPlayback(videoFile, videoFileName, enableSubtitles)
+    }
+
+    /**
+     * Launch the spatial (360°) playback activity.
+     */
+    private fun launchSpatialPlayback(
+        videoFileName: String,
+        format: VideoFormat,
+        enableSubtitles: Boolean,
+    ): Boolean {
+        Log.i(TAG, "Launching spatial playback for $videoFileName")
         stopInternal()
 
-        // Build ExoPlayer if needed
+        val intent = Intent(appContext, KioskSpatialPlaybackActivity::class.java).apply {
+            putExtra(KioskSpatialPlaybackActivity.EXTRA_VIDEO_FILE_NAME, videoFileName)
+            putExtra(KioskSpatialPlaybackActivity.EXTRA_PROJECTION, format.projection.name)
+            putExtra(KioskSpatialPlaybackActivity.EXTRA_STEREO_MODE, format.stereoMode.name)
+            putExtra(KioskSpatialPlaybackActivity.EXTRA_SUBTITLES_ENABLED, enableSubtitles)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+
+        _currentVideoFileName.value = videoFileName
+        _playbackState.value = PlaybackState.LOADING
+        _isSpatialPlaying.value = true
+        _errorMessage.value = null
+
+        appContext.startActivity(intent)
+        return true
+    }
+
+    /**
+     * Start flat video playback using in-process ExoPlayer.
+     */
+    private fun startFlatPlayback(
+        videoFile: File,
+        videoFileName: String,
+        enableSubtitles: Boolean,
+    ): Boolean {
+        stopInternal()
+
         val exo = player ?: ExoPlayer.Builder(appContext).build().also {
             player = it
             attachListener(it)
         }
 
-        // Build MediaItem with optional subtitles
         val mediaItem = SubtitleResolver.buildMediaItem(videoFileName, enableSubtitles, videoDir)
 
         exo.repeatMode = Player.REPEAT_MODE_OFF
@@ -88,6 +147,7 @@ class KioskPlaybackEngine(
 
         _currentVideoFileName.value = videoFileName
         _playbackState.value = PlaybackState.LOADING
+        _isSpatialPlaying.value = false
         _errorMessage.value = null
 
         return true
@@ -102,6 +162,7 @@ class KioskPlaybackEngine(
         _positionSeconds.value = 0
         _durationSeconds.value = 0
         _errorMessage.value = null
+        _isSpatialPlaying.value = false
     }
 
     /** Pause playback. */
@@ -140,13 +201,29 @@ class KioskPlaybackEngine(
         _positionSeconds.value = 0
         _durationSeconds.value = 0
         _errorMessage.value = null
+        _isSpatialPlaying.value = false
     }
 
-    /** Whether the player is currently playing. */
+    /** Whether the player is currently playing (flat). */
     fun isPlaying(): Boolean = player?.isPlaying == true
 
     /** Expose the ExoPlayer instance for UI binding (PlayerView). */
     fun getPlayer(): ExoPlayer? = player
+
+    /**
+     * True if we just returned from a spatial (360°) playback session.
+     * Used by [KioskContent] to skip auto-play after the spatial activity finishes.
+     * This flag is cleared after one read.
+     */
+    fun justReturnedFromSpatial(): Boolean {
+        val wasSpatial = _isSpatialPlaying.value
+        if (wasSpatial) {
+            _isSpatialPlaying.value = false
+            _playbackState.value = PlaybackState.IDLE
+            _currentVideoFileName.value = null
+        }
+        return wasSpatial
+    }
 
     // ── Internal ────────────────────────────────────────────
 
