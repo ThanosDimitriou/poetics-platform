@@ -1,0 +1,37 @@
+package com.poetics.kiosk
+
+/**
+ * Kiosk-wide constants.
+ * Offline-only: no dashboard URLs, no anon keys, no pairing secrets.
+ */
+object Constants {
+    /** Directory on external storage where videos are placed. */
+    const val VIDEO_DIR = "/sdcard/PoeticsVideos/"
+
+    /** DataStore preferences file name. */
+    const val PREFERENCES_NAME = "poetics_kiosk_prefs"
+
+    /** Key for the armed kiosk target video file name. */
+    const val PREF_ARMED_VIDEO = "armed_video_file"
+
+    /** Key for the subtitle enabled flag. */
+    const val PREF_SUBTITLES_ENABLED = "subtitles_enabled"
+
+    /** Key for whether kiosk is armed. */
+    const val PREF_KIOSK_ARMED = "kiosk_armed"
+
+    /** Admin PIN (default 0000). */
+    const val ADMIN_DEFAULT_PIN = "0000"
+
+    /** Long-press duration to open admin panel (ms). */
+    const val ADMIN_LONG_PRESS_MS = 3_000L
+
+    /** Supported video extensions. */
+    val VIDEO_EXTENSIONS = listOf("mp4", "mkv", "webm")
+
+    /** Supported subtitle extensions. */
+    val SUBTITLE_EXTENSIONS = listOf("srt", "vtt")
+
+    /** Application ID. */
+    const val APP_ID = "com.poetics.kiosk"
+}
