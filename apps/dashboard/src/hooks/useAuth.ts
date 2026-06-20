@@ -130,6 +130,7 @@ export function useAuth() {
       // unclaimed pending_invitations for this user's email — this protects
       // against trigger timing issues (invite created before/after signup,
       // OAuth flows, case mismatches, etc.).
+      let claimErrored = false;
       if (!isRetry) {
         try {
           const { data: claimResult, error: claimErr } = await supabase.functions.invoke(
@@ -138,33 +139,42 @@ export function useAuth() {
           );
           if (claimErr) {
             console.warn('[useAuth] claim-invitation failed', claimErr);
+            claimErrored = true;
           } else if (((claimResult as ClaimInvitationResult | null)?.claimed ?? 0) > 0 || ((claimResult as ClaimInvitationResult | null)?.healed ?? 0) > 0) {
             // Re-fetch memberships once after claiming or self-healing.
             return fetchMemberships(userId, true);
           }
         } catch (e) {
           console.warn('[useAuth] claim-invitation threw', e);
+          claimErrored = true;
         }
       }
 
       // Still nothing. If this is an OAuth user without a pending invite, reject them.
+      // Only proceed with the rejection check when claim-invitation either succeeded
+      // (we know definitively there are no matching invites) or was skipped (retry).
+      // If claim-invitation errored, we can't be sure — fail open and let the user
+      // through to the NoAccessPage so they can request access or refresh.
       const { data: userData } = await supabase.auth.getUser();
       if (isStale()) return;
       const authUser = userData?.user;
       const isOAuthUser = !!authUser?.app_metadata?.provider && authUser.app_metadata.provider !== 'email';
       const userEmail = authUser?.email?.toLowerCase().trim();
 
-      if (isOAuthUser && userEmail) {
+      if (isOAuthUser && userEmail && !claimErrored) {
+        // Check for any invitation (claimed or unclaimed) — a claimed invitation
+        // with no membership means a partial failure in a previous accept flow.
+        // Don't reject these users; let them see the NoAccessPage with a helpful
+        // message instead of being signed out.
         const { data: invite } = await supabase
           .from('pending_invitations')
-          .select('id')
+          .select('id, claimed_at')
           .ilike('email', userEmail)
-          .is('claimed_at', null)
           .maybeSingle();
         if (isStale()) return;
 
         if (!invite) {
-          // No invite — sign them out and surface an error.
+          // No invite of any kind — sign them out and surface an error.
           await supabase.auth.signOut();
           setMemberships([]);
           setMembership(null);
@@ -179,6 +189,9 @@ export function useAuth() {
           }
           return;
         }
+        // Invitation exists (claimed or unclaimed). If it's unclaimed, the user
+        // should open their invite link. If it's claimed but membership is
+        // missing, a refresh will re-run claim-invitation to heal it.
       }
 
       setMemberships([]);

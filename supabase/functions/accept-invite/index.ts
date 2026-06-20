@@ -59,7 +59,24 @@ Deno.serve(async (req) => {
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });
-    const { data: userData, error: userErr } = await userClient.auth.getUser();
+
+    // Retry getUser() up to 3 times with backoff — the GoTrue server may be
+    // temporarily unreachable from the edge runtime (cold start, transient
+    // network hiccup). A single failure should not block invite acceptance.
+    let userData: { user: { id: string; email?: string; user_metadata?: Record<string, unknown> } } | null = null;
+    let userErr: Error | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await userClient.auth.getUser();
+      if (!result.error && result.data?.user) {
+        userData = result.data as typeof userData;
+        userErr = null;
+        break;
+      }
+      userErr = result.error;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
+      }
+    }
     if (userErr || !userData?.user) return errorResponse("Unauthorized", 401);
 
     const user = userData.user;

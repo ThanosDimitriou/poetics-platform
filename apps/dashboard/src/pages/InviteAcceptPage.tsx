@@ -68,7 +68,7 @@ async function extractFnError(err: unknown, fallback: string): Promise<string> {
 export default function InviteAcceptPage() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
-  const { user, isAuthenticated, isValidating } = useAuth();
+  const { user, isAuthenticated, isValidating, membershipsLoaded } = useAuth();
 
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -103,8 +103,12 @@ export default function InviteAcceptPage() {
   // Once authenticated AND invite known, accept it. Guard with a ref so this
   // only ever attempts once per page load — otherwise a failed accept would
   // flip `accepting` back to false and re-trigger this effect in a loop.
+  // Also wait for membershipsLoaded so claim-invitation (which runs in
+  // parallel via useAuth) has completed — avoids racing two invite-claim
+  // paths that can cause a stuck loading skeleton on the dashboard.
   useEffect(() => {
     if (!isAuthenticated || !invite || !token) return;
+    if (!membershipsLoaded) return;
     if (acceptAttempted.current) return;
     if ((user?.email || '').toLowerCase().trim() !== invite.email.toLowerCase().trim()) return;
 
@@ -122,7 +126,7 @@ export default function InviteAcceptPage() {
     setAccepting(true);
     (async () => {
       try {
-        const { error } = await supabase.functions.invoke('accept-invite', {
+        const { data, error } = await supabase.functions.invoke('accept-invite', {
           body: { token, action: 'accept' },
         });
         // "Already used" means the membership already exists — treat as success.
@@ -130,15 +134,21 @@ export default function InviteAcceptPage() {
           const msg = await extractFnError(error, 'Could not accept invitation.');
           if (!/already used|already claimed/i.test(msg)) throw new Error(msg);
         }
-        // Force a fresh load of memberships
-        localStorage.removeItem('poetics_active_org');
+        // Store the newly-joined org so the dashboard loads directly into it
+        // instead of showing the org picker when the user has multiple orgs.
+        const acceptedOrgId = (data as { organization_id?: string } | null)?.organization_id;
+        if (acceptedOrgId) {
+          localStorage.setItem('poetics_active_org', acceptedOrgId);
+        } else {
+          localStorage.removeItem('poetics_active_org');
+        }
         navigate('/app', { replace: true });
       } catch (error: unknown) {
         setAuthError(await extractFnError(error, 'Could not accept invitation.'));
         setAccepting(false);
       }
     })();
-  }, [isAuthenticated, invite, token, user, navigate]);
+  }, [isAuthenticated, invite, token, user, membershipsLoaded, navigate]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
