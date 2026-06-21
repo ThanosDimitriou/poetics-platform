@@ -14,25 +14,58 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
+const now = new Date().toISOString();
+
 const mockRequests = [
   {
     id: 'req-1',
     pod_id: 'pod-1',
     guest_name: 'Alice',
     experience: 'Skyward',
-    status: 'pending' as const,
     notes: null,
-    requested_at: new Date().toISOString(),
+    status: 'pending' as const,
     requested_by: 'Operator',
-    acknowledged_at: null,
+    requested_at: now,
     acknowledged_by: null,
+    acknowledged_at: null,
+    completed_by: null,
     completed_at: null,
     cancelled_at: null,
+    created_at: now,
   },
 ];
 
 const mockPods = [
-  { id: 'pod-1', name: 'Pod A', organization_id: 'org-1', status: 'Active' as const, kiosk_mode: false, selected_experience: null, staged_experience_id: null, launch_state: 'idle', launched_at: null, launched_by: null, duration_minutes: null, eta_end_at: null, x_position: 0, y_position: 0, sort_order: 0, notes: null, subtitle_enabled: false, subtitle_language: null, updated_by: null, updated_at: new Date().toISOString() },
+  {
+    id: 'pod-1',
+    name: 'Pod A',
+    organization_id: 'org-1',
+    status: 'Active' as const,
+    kiosk_mode: false,
+    selected_experience: null as string | null,
+    staged_experience_id: null as string | null,
+    launch_state: 'idle',
+    launch_requested_at: null,
+    launched_at: null,
+    launched_by: null,
+    duration_minutes: null,
+    eta_end_at: null,
+    last_experience_change_at: null,
+    last_experience_change_by: null,
+    x_position: 0,
+    y_position: 0,
+    sort_order: 0,
+    notes: null as string | null,
+    subtitle_enabled: false,
+    subtitle_language: null as string | null,
+    updated_by: null as string | null,
+    updated_at: now,
+    created_at: now,
+    headset_serial: null,
+    pod_code: null,
+    in_service_since: null,
+    health_status: null,
+  },
 ];
 
 describe('SetupRequestBanner', () => {

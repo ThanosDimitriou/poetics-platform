@@ -29,7 +29,7 @@ export const mockPod = (overrides: Partial<PodRow> = {}): PodRow => ({
   updated_by: null,
   updated_at: new Date().toISOString(),
   ...overrides,
-});
+}) as PodRow;
 
 export const mockEvent = (overrides: Partial<EventRow> = {}): EventRow => ({
   id: 'event-1',
@@ -51,7 +51,7 @@ export const mockEvent = (overrides: Partial<EventRow> = {}): EventRow => ({
   series_name: null,
   created_at: new Date().toISOString(),
   ...overrides,
-});
+}) as EventRow;
 
 export const mockReservation = (overrides: Partial<ReservationRow> = {}): ReservationRow => ({
   id: 'res-1',
@@ -61,7 +61,7 @@ export const mockReservation = (overrides: Partial<ReservationRow> = {}): Reserv
   film: 'Skyward',
   created_at: new Date().toISOString(),
   ...overrides,
-});
+}) as ReservationRow;
 
 export const mockAssignment = (overrides: Partial<AssignmentRow> = {}): AssignmentRow => ({
   id: 'asn-1',
@@ -72,7 +72,7 @@ export const mockAssignment = (overrides: Partial<AssignmentRow> = {}): Assignme
   organization_id: 'org-1',
   created_at: new Date().toISOString(),
   ...overrides,
-});
+}) as AssignmentRow;
 
 export const mockBooking = (overrides: Partial<CustomerBooking> = {}): CustomerBooking => ({
   id: 'booking-1',
@@ -85,7 +85,7 @@ export const mockBooking = (overrides: Partial<CustomerBooking> = {}): CustomerB
   checked_in_at: null,
   created_at: new Date().toISOString(),
   ...overrides,
-});
+}) as CustomerBooking;
 
 // Report data helpers (for pure function tests)
 export const mockReportEvent = (overrides: Partial<ReportEvent> = {}): ReportEvent => ({

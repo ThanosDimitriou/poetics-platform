@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QrPosterGenerator } from '@/components/QrPosterGenerator';
 
 vi.mock('qrcode', () => ({
-  toCanvas: vi.fn((_canvas: HTMLCanvasElement, _text: string, _opts: any, cb?: any) => {
+  toCanvas: vi.fn((_canvas: HTMLCanvasElement, _text: string, _opts: Record<string, unknown>, cb?: ((err: Error | null) => void) | undefined) => {
     if (typeof cb === 'function') cb(null);
     else return Promise.resolve();
   }),

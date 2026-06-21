@@ -13,7 +13,7 @@ const mockUseEventExperiences = vi.fn();
 
 vi.mock('@/hooks/useEvents', () => ({
   useEvents: () => mockUseEvents(),
-  getComputedStatus: (event: any) => {
+  getComputedStatus: (event: { status?: string; event_date?: string }) => {
     if (event.status === 'archived') return 'archived';
     if (!event.event_date) return 'upcoming';
     const today = new Date();
