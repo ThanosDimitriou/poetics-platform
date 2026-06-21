@@ -60,7 +60,7 @@ All files on the device at `/sdcard/PoeticsVideos/`. The kiosk hides `intro.mp4`
 | MONO 360 main | EQUIRECT_360 MONO (2:1) | `Feather_360.mp4` | MONO 1001 |
 | TOP_BOTTOM 360 main | EQUIRECT_360 TB (≥3000×3000 square) | `Genesis_360.mp4` / `Everest.mp4` | STEREO 1002 |
 | FLAT 2D main | Flat, e.g. 1280×720 | `test_video.mp4` | in-process PlayerView |
-| Intro | MONO 360, bundled 8192×4096 | auto-provisioned → `intro.mp4` | MONO 1001 |
+| Intro | MONO 360, e.g. 8192×4096 | `intro.mp4` (must be placed manually on device) | MONO 1001 |
 
 Check current contents:
 ```bash
@@ -75,23 +75,24 @@ $ADB shell ls -la /sdcard/PoeticsVideos/
 
 ## 2. Provisioning Tests
 
-### TC-2.1 Intro self-provisioned on clean install
-**Pre**: Wipe to first-run state.
+### TC-2.1 Intro placed on device manually
+**Pre**: Ensure intro file exists on device.
 ```bash
-$ADB shell rm -f /sdcard/PoeticsVideos/intro.mp4
-$ADB shell pm clear com.poetics.kiosk
-$ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow
+$ADB shell ls -la /sdcard/PoeticsVideos/intro.mp4
 ```
 **Steps**:
-1. Launch the app (permission gate appears → skip or grant).
-2. Wait ~5 s.
+1. If no intro file, push one: `$ADB push intro.mp4 /sdcard/PoeticsVideos/intro.mp4`
+2. Launch the app.
 3. Verify: `$ADB shell ls -la /sdcard/PoeticsVideos/intro.mp4`
-**Expected**: `intro.mp4` exists (~172 KB). Logcat: `Provisioned bundled intro → /sdcard/PoeticsVideos/intro.mp4`.
+**Expected**: `intro.mp4` exists. The admin panel shows "✓ intro.mp4 found".
 
-### TC-2.2 Provisioning no-op when intro exists
-**Pre**: `intro.mp4` already present (run TC-2.1 first).
-**Steps**: Force-stop → relaunch app.
-**Expected**: File timestamp unchanged. No "Provisioned bundled intro" log line.
+### TC-2.2 Intro missing still works
+**Pre**: Remove intro file.
+```bash
+$ADB shell rm -f /sdcard/PoeticsVideos/intro.mp4
+```
+**Steps**: Launch app.
+**Expected**: App runs fine. Admin shows "⚠ intro.mp4 not found". Intro toggle works but no intro plays (graceful).
 
 ### TC-2.3 Provisioning before storage permission granted
 **Pre**:
@@ -286,9 +287,9 @@ Build SHA:         6de2625
 Device:            340YC10GB506KL
 APK:               debug
 
-TC-2.1  PASS  notes: intro.mp4 provisioned at 172KB. Log: "Provisioned bundled intro → /sdcard/PoeticsVideos/intro.mp4"
-TC-2.2  PASS  notes: File timestamp unchanged. No duplicate provisioning log.
-TC-2.3  PASS  notes: Log: "Could not provision intro (storage may not be accessible yet): EPERM". Graceful handling.
+TC-2.1  PASS  notes: intro.mp4 present on device, admin shows "✓ intro.mp4 found"
+TC-2.2  PASS  notes: Intro missing → no crash, admin shows "⚠ intro.mp4 not found"
+TC-2.3  PASS  notes: (N/A — intro no longer auto-provisioned from assets)
 TC-3.1  🔶    notes: Logs: panel=1001, both MONO, no panel switch. VISUAL: needs user to check for flash at intro→main seam
 TC-3.2  PASS  notes: Log: "Panel switch: 1001→1002 (intro→main)". Correct MONO→STEREO switch.
 TC-3.3  PASS  notes: Log: intro=null, introFmt=null, main plays directly on panel=1001

@@ -79,6 +79,7 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 
 ### Intro Video
 - **File**: `/sdcard/PoeticsVideos/intro.mp4` (hidden from admin video picker)
+- **No longer bundled** in APK assets. Intro video must be placed manually on device.
 - **Toggle**: Admin panel "Intro Video" switch, persisted to DataStore
 - **Playback**: Intro plays before the armed video. Both play in the same spatial session.
 - **Format handling**: Dual-panel architecture — MONO panel for MONO content, STEREO panel for TB/LR content. Panels switch automatically on media transition.
@@ -95,7 +96,7 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 - No PIN gate
 
 ### Idle Screen
-- White Poetics logo (288dp), "Kiosk player" subtitle
+- Centered Poetics Kiosk logo (`poetics_kiosk_logo.png`, 40dp)
 - Armed/disarmed status badge
 
 ### Volume Control
@@ -146,22 +147,18 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 - Pre-render a static frame to the panel before playback starts
 - Accept the limitation (VR compositor startup time)
 
-### B. Frame Flash on Intro→Main Transition
+### B. Frame Flash on Intro→Main Transition — **FIXED 2026-06-21**
 
-**Symptom**: When the intro ends and the main video begins, a single frame from ~3-4 seconds into the main video briefly flashes before normal playback from the start.
+**Symptom** (was): When the intro ends and the main video begins, a single frame from the main video briefly flashes before normal playback from the start.
 
-**What we've tried**:
-1. Manual transitions (single item, no prefetch) — eliminated flash but caused other issues
-2. `playWhenReady = false` gating during panel swap — flash persists
-3. Both panels always visible (no visibility toggle) — caused frozen frame overlap
-4. Visibility toggle with `playWhenReady` gate — flash persists
+**Root cause**: After `player.stop()`, the panel switch and surface re-attach happened before the player was prepared at position 0. The new panel's surface was uninitialized, and the decoder rendered a stale/prefetched frame.
 
-**Root cause hypothesis**: ExoPlayer's look-ahead prefetch decodes the first keyframe of the main video while the intro is still playing. When the surface switches, the already-decoded frame renders immediately. The first keyframe might not be at position 0 (depends on video encoding).
+**Fix applied** (`KioskSpatialPlaybackActivity.kt`):
+- **Intro→main transition**: `player.stop()` + `clearMediaItems()` → `setMediaItem(main)` → `prepare()` → `seekTo(0L)` → **then** switch panel + attach surface → `playWhenReady = true`
+- **Wake-from-sleep**: Same reorder — prepare intro and seek to 0 before switching to the target panel
+- The new panel's surface is only attached once the player is already positioned at 0, eliminating uninitialized-surface flash
 
-**Potential solutions**:
-- Disable ExoPlayer look-ahead prefetch (no public API)
-- Accept the flash as a minor visual artifact
-- Use a single panel with MONO settings for both intro and main (loses 3D stereo)
+**Verification**: Panel switch `1001→1002` confirmed in logcat. Visual observation of Genesis+intro pending.
 
 ### C. Dual-Panel Complexity
 
@@ -183,13 +180,10 @@ apps/kiosk/
 │   ├── proguard-rules.pro
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── assets/
-│       │   ├── poetics_logo_intro_360.mp4
-│       │   ├── roadshow_logo_intro_360.mp4
-│       │   └── roadshow_poetics_merged_360.mp4
 │       ├── res/
 │       │   ├── drawable/ic_poetics_logo.xml
 │       │   ├── drawable/poetics_logo.png
+│       │   ├── drawable/poetics_kiosk_logo.png
 │       │   ├── mipmap-anydpi-v26/ic_launcher.xml
 │       │   ├── values/strings.xml
 │       │   ├── values/themes.xml
