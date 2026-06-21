@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Poetics Kiosk — Operator Manual</title>
+<style>
+  :root {
+    --bg: #09090C;
+    --surface: #111116;
+    --surface-variant: #141418;
+    --border: rgba(255,255,255,0.07);
+    --cobalt: #6EA8FE;
+    --cobalt-dim: #4A7FCC;
+    --cobalt-glow: rgba(110,168,254,0.20);
+    --text-primary: #F0F0F4;
+    --text-secondary: #8E8E9A;
+    --text-tertiary: #5A5A66;
+    --success: #4ADE80;
+    --warning: #FBBF24;
+    --error: #F87171;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--text-primary);
+    line-height: 1.7;
+    font-size: 11pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* ── Cover page ── */
+  .cover {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    page-break-after: always;
+    padding: 64px 32px;
+    background: linear-gradient(180deg, var(--bg) 0%, var(--surface) 50%, var(--bg) 100%);
+  }
+  .cover .logo {
+    width: 200px;
+    height: auto;
+    margin-bottom: 48px;
+    opacity: 0.9;
+  }
+  .cover h1 {
+    font-size: 36pt;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+  }
+  .cover .subtitle {
+    font-size: 14pt;
+    color: var(--text-secondary);
+    font-weight: 400;
+    margin-bottom: 48px;
+  }
+  .cover .meta {
+    color: var(--text-tertiary);
+    font-size: 9pt;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+    margin-top: 48px;
+  }
+
+  /* ── Content pages ── */
+  .page {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 56px 48px;
+    page-break-after: always;
+  }
+  .page:last-child { page-break-after: auto; }
+
+  h2 {
+    font-size: 18pt;
+    font-weight: 700;
+    color: var(--cobalt);
+    margin-bottom: 24px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--cobalt-glow);
+  }
+  h3 {
+    font-size: 13pt;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 32px 0 12px;
+  }
+  p { margin-bottom: 12px; color: var(--text-secondary); }
+  strong { color: var(--text-primary); font-weight: 600; }
+
+  /* ── Quick-ref card ── */
+  .quick-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    margin: 20px 0;
+  }
+  .quick-card h3 {
+    margin-top: 0;
+    color: var(--cobalt);
+    font-size: 12pt;
+  }
+
+  /* ── Step list ── */
+  ol.steps { padding-left: 24px; }
+  ol.steps li {
+    margin-bottom: 16px;
+    color: var(--text-secondary);
+  }
+  ol.steps li strong { color: var(--cobalt); }
+
+  /* ── Table ── */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0 24px;
+    font-size: 10pt;
+  }
+  th {
+    text-align: left;
+    color: var(--text-primary);
+    font-weight: 600;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 9pt;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  td:first-child { color: var(--text-primary); font-weight: 500; }
+
+  /* ── Code / command block ── */
+  .cmd {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin: 12px 0;
+    font-family: 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 9pt;
+    color: var(--success);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .cmd .comment { color: var(--text-tertiary); }
+  .cmd .path { color: var(--cobalt); }
+
+  /* ── Callouts ── */
+  .callout {
+    border-left: 3px solid var(--cobalt);
+    background: var(--cobalt-glow);
+    padding: 12px 18px;
+    border-radius: 0 8px 8px 0;
+    margin: 16px 0;
+    font-size: 10pt;
+  }
+  .callout.warn {
+    border-left-color: var(--warning);
+    background: rgba(251,191,36,0.10);
+  }
+  .callout.err {
+    border-left-color: var(--error);
+    background: rgba(248,113,113,0.10);
+  }
+
+  /* ── Troubleshooting ── */
+  .trouble-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin: 12px 0;
+  }
+  .trouble-item .symptom {
+    color: var(--warning);
+    font-weight: 600;
+    font-size: 11pt;
+  }
+  .trouble-item .cause {
+    color: var(--text-secondary);
+    margin: 8px 0 4px;
+    font-size: 10pt;
+  }
+  .trouble-item .fix {
+    color: var(--success);
+    font-size: 10pt;
+  }
+
+  /* ── Footer ── */
+  .footer {
+    text-align: center;
+    color: var(--text-tertiary);
+    font-size: 8pt;
+    padding: 32px 0 16px;
+    border-top: 1px solid var(--border);
+    margin-top: 32px;
+  }
+
+  /* ── Table of contents ── */
+  .toc { list-style: none; padding: 0; }
+  .toc li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 11pt;
+  }
+  .toc li a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .toc li a:hover { color: var(--cobalt); }
+  .toc li span { color: var(--text-tertiary); float: right; }
+
+  /* Print */
+  @media print {
+    body { font-size: 10pt; }
+    .page { page-break-after: always; padding: 40px 36px; }
+    .page:last-child { page-break-after: auto; }
+    .cover { page-break-after: always; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  COVER PAGE                                                          -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="cover">
+  <!-- Replace src with the actual poetics logo path when rendering -->
+  <img class="logo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60'%3E%3Ctext x='0' y='45' fill='%236EA8FE' font-size='36' font-weight='700' font-family='sans-serif'%3EPOETICS%3C/text%3E%3Ctext x='142' y='45' fill='%238E8E9A' font-size='20' font-weight='400' font-family='sans-serif'%3EKIOSK%3C/text%3E%3C/svg%3E" alt="Poetics Kiosk">
+  <h1>Kiosk Operator Manual</h1>
+  <p class="subtitle">Offline VR Video Playback for Meta Quest Headsets</p>
+  <p class="meta">
+    Version 1.0.0 &nbsp;·&nbsp; June 2026<br>
+    For app version 1.0.0 &nbsp;·&nbsp; com.poetics.kiosk
+  </p>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  TABLE OF CONTENTS                                                   -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page">
+  <h2>Table of Contents</h2>
+  <ol class="toc">
+    <li><a href="#quick">Quick Start</a> <span>3</span></li>
+    <li><a href="#setup">Detailed Setup</a> <span>4</span></li>
+    <li><a href="#admin">Admin Panel Reference</a> <span>5</span></li>
+    <li><a href="#videos">Video Requirements</a> <span>6</span></li>
+    <li><a href="#operations">Day-to-Day Operations</a> <span>7</span></li>
+    <li><a href="#trouble">Troubleshooting</a> <span>8</span></li>
+    <li><a href="#deploy">Deployment Notes</a> <span>10</span></li>
+  </ol>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  1. QUICK START                                                      -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="quick">
+  <h2>1. Quick Start</h2>
+
+  <div class="quick-card">
+    <h3>⚡ 30-Second Setup</h3>
+    <ol class="steps">
+      <li><strong>Install the APK</strong> on the Quest headset.</li>
+      <li><strong>Place video files</strong> in <code>/sdcard/PoeticsVideos/</code> on the headset.</li>
+      <li><strong>Open the app</strong> — you'll see the idle screen with the Poetics Kiosk logo.</li>
+      <li><strong>Tap "Open Admin"</strong> to access the control panel.</li>
+      <li><strong>Select a video</strong> from the left column.</li>
+      <li><strong>Toggle options</strong> (Intro Video, Subtitles) on the right.</li>
+      <li><strong>Tap "Arm Kiosk"</strong> — playback starts immediately and loops until you stop it.</li>
+    </ol>
+  </div>
+
+  <h3>What you need</h3>
+  <table>
+    <tr><th>Item</th><th>Detail</th></tr>
+    <tr><td>Headset</td><td>Meta Quest 3, 3S, or Pro (any Horizon OS v69+)</td></tr>
+    <tr><td>APK</td><td>Poetics Kiosk (provided by your administrator)</td></tr>
+    <tr><td>Video files</td><td>.mp4, .mkv, or .webm — see Section 4 for format requirements</td></tr>
+    <tr><td>Storage</td><td>USB-C cable to transfer files, or wireless via Quest file manager</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Tip:</strong> Once armed, the kiosk remembers its settings even after a restart. You can set it up once and leave it unattended.
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  2. DETAILED SETUP                                                   -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="setup">
+  <h2>2. Detailed Setup</h2>
+
+  <h3>2.1 Installing the App</h3>
+  <p>You'll receive an APK file from your administrator. Install it using one of these methods:</p>
+  <ol class="steps">
+    <li><strong>Via ADB (recommended):</strong>
+      <div class="cmd"><span class="comment"># Connect Quest via USB and run:</span>
+adb install poetics-kiosk.apk
+adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow</div>
+    </li>
+    <li><strong>Via SideQuest or similar</strong> — drag the APK file and install.</li>
+    <li><strong>Via file manager</strong> on the headset — navigate to the APK and tap to install.</li>
+  </ol>
+  <div class="callout">
+    <strong>Storage permission:</strong> The app needs access to <code>/sdcard/PoeticsVideos/</code>. Grant "Manage External Storage" when prompted, or your administrator can pre-grant it via the ADB command above.
+  </div>
+
+  <h3>2.2 Transferring Videos</h3>
+  <p>Place your video files in the folder <strong>/sdcard/PoeticsVideos/</strong> on the headset. You can use:</p>
+  <ul style="color: var(--text-secondary); padding-left: 24px; margin-bottom: 12px;">
+    <li><strong>USB transfer:</strong> Connect the headset to a computer and drag files into the PoeticsVideos folder.</li>
+    <li><strong>Wireless:</strong> Use the Quest's built-in file manager or a tool like SideQuest.</li>
+    <li><strong>ADB push:</strong>
+      <div class="cmd">adb push your_video.mp4 /sdcard/PoeticsVideos/</div>
+    </li>
+  </ul>
+
+  <h3>2.3 Intro Video (Optional)</h3>
+  <p>If you want a branded intro to play before your main video, place a file named <strong>intro.mp4</strong> in the PoeticsVideos folder. It must be a MONO 360° video. The intro toggle in the admin panel controls whether it plays.</p>
+  <p>The intro video is hidden from the video picker — you'll only see a checkmark (✓) indicator confirming it's present.</p>
+
+  <h3>2.4 Subtitles (Optional)</h3>
+  <p>Place an <strong>.srt</strong> or <strong>.vtt</strong> file with the <em>same name</em> as your video in the PoeticsVideos folder. Example:</p>
+  <div class="cmd">Feather_360.mp4
+Feather_360.srt   <span class="comment">← automatically detected</span></div>
+  <p>Enable subtitles in the admin panel. They appear in white bold text below your eye line in VR and follow your head movement.</p>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  3. ADMIN PANEL REFERENCE                                            -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="admin">
+  <h2>3. Admin Panel Reference</h2>
+
+  <h3>Opening the Admin Panel</h3>
+  <table>
+    <tr><th>From</th><th>How</th></tr>
+    <tr><td>Idle screen</td><td>Tap <strong>"Open Admin"</strong></td></tr>
+    <tr><td>During flat playback</td><td><strong>Long-press</strong> anywhere on the screen for 3 seconds</td></tr>
+    <tr><td>During 360° playback</td><td>Hold <strong>Volume Up + Volume Down</strong> together for 3 seconds (returns to idle, then tap Open Admin)</td></tr>
+  </table>
+
+  <h3>Layout</h3>
+  <p>The admin panel has two columns:</p>
+  <ul style="color: var(--text-secondary); padding-left: 24px;">
+    <li><strong>Left — EXPERIENCES:</strong> Lists all videos in the PoeticsVideos folder. Each video shows its format (360°, flat) and whether subtitles are available (CC). Tap a video to select it.</li>
+    <li><strong>Right — PREFERENCES + ACTIONS:</strong> Toggle switches for Subtitles and Intro Video, plus Arm, Preview, Disarm, and Clear buttons.</li>
+  </ul>
+
+  <h3>Buttons & Controls</h3>
+  <table>
+    <tr><th>Button</th><th>What it does</th></tr>
+    <tr><td>Arm Kiosk</td><td>Saves your selection and starts playback. The kiosk will keep this video armed even after restart.</td></tr>
+    <tr><td>Preview</td><td>Plays the selected video <em>without</em> arming. Great for checking a video before committing.</td></tr>
+    <tr><td>Disarm &amp; Stop</td><td>Stops playback and clears the armed state. The idle screen returns.</td></tr>
+    <tr><td>Clear Selection</td><td>Deselects the current video. Arm button becomes disabled until you select a new one.</td></tr>
+    <tr><td>Subtitles toggle</td><td>Enables or disables subtitle rendering. Persists across restarts.</td></tr>
+    <tr><td>Intro Video toggle</td><td>Enables or disables the intro video before the main content. Persists across restarts.</td></tr>
+  </table>
+
+  <h3>Status Badge</h3>
+  <p>At the top of the admin panel, a status card shows:</p>
+  <ul style="color: var(--text-secondary); padding-left: 24px;">
+    <li><strong>⚡ ARMED</strong> — A video is armed and will auto-play.</li>
+    <li><strong>Disarmed</strong> — No video is armed. Select and arm one.</li>
+  </ul>
+  <p>The selected video name and active options (Intro, Subtitles) appear below the status.</p>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  4. VIDEO REQUIREMENTS                                               -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="videos">
+  <h2>4. Video Requirements</h2>
+
+  <h3>Supported Formats</h3>
+  <table>
+    <tr><th>Type</th><th>Format</th><th>Typical Resolution</th><th>Notes</th></tr>
+    <tr><td>MONO 360°</td><td>Equirectangular, 2:1 aspect</td><td>4096×2048 or higher</td><td>Standard single-lens 360. Also used for the intro video.</td></tr>
+    <tr><td>STEREO 360° (TB)</td><td>Equirectangular, top-bottom, 1:1</td><td>4096×4096 or higher</td><td>3D 360. Both eyes stacked vertically.</td></tr>
+    <tr><td>STEREO 360° (LR)</td><td>Equirectangular, left-right, ~4:1</td><td>8192×2048 or higher</td><td>3D 360. Both eyes side-by-side.</td></tr>
+    <tr><td>Flat 2D</td><td>Standard video</td><td>Any</td><td>Plays on a floating 2D panel.</td></tr>
+  </table>
+
+  <h3>File Naming (Automatic Detection)</h3>
+  <p>The app detects video format from the filename. Use these naming conventions:</p>
+  <table>
+    <tr><th>Suffix</th><th>Detected Format</th></tr>
+    <tr><td><code>_360</code></td><td>360° Equirectangular</td></tr>
+    <tr><td><code>_180</code></td><td>180° Equirectangular</td></tr>
+    <tr><td><code>_TB</code> or <code>_OU</code></td><td>Top-Bottom Stereo</td></tr>
+    <tr><td><code>_LR</code> or <code>_SBS</code></td><td>Left-Right Stereo</td></tr>
+    <tr><td>None of the above</td><td>Flat 2D video</td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>Important:</strong> Even without filename hints, the app checks actual video dimensions. A 4096×4096 video is automatically treated as Top-Bottom stereo regardless of filename.
+  </div>
+
+  <h3>Supported File Types</h3>
+  <p><strong>Video:</strong> .mp4, .mkv, .webm<br>
+  <strong>Subtitles:</strong> .srt, .vtt</p>
+
+  <h3>File Location</h3>
+  <p>All files must be placed in <strong>/sdcard/PoeticsVideos/</strong>. The app only reads from this folder. Supported formats are:</p>
+  <ul style="color: var(--text-secondary); padding-left: 24px;">
+    <li>MP4 (.mp4)</li>
+    <li>Matroska (.mkv)</li>
+    <li>WebM (.webm)</li>
+  </ul>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  5. DAY-TO-DAY OPERATIONS                                            -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="operations">
+  <h2>5. Day-to-Day Operations</h2>
+
+  <h3>Starting the Day</h3>
+  <ol class="steps">
+    <li>Power on the Quest headset.</li>
+    <li>The kiosk app launches automatically if armed (it survives reboots).</li>
+    <li>If not auto-launched, find "Poetics Kiosk" in the app library and open it.</li>
+    <li>If the app shows "Disarmed", open Admin and arm your desired video.</li>
+  </ol>
+
+  <h3>During Operation</h3>
+  <p>Once armed and playing:</p>
+  <ul style="color: var(--text-secondary); padding-left: 24px; margin-bottom: 12px;">
+    <li>The video <strong>loops continuously</strong> — no need to touch anything.</li>
+    <li>The screen stays on — no sleep timeout during playback.</li>
+    <li>If the headset goes to sleep (short-press power), waking it up restarts the experience from the intro (if enabled).</li>
+  </ul>
+
+  <h3>Switching Videos</h3>
+  <ol class="steps">
+    <li>Open the Admin panel.</li>
+    <li>Tap <strong>"Disarm &amp; Stop"</strong> to stop current playback.</li>
+    <li>Select a different video from the list.</li>
+    <li>Adjust Intro/Subtitles toggles as needed.</li>
+    <li>Tap <strong>"Arm Kiosk"</strong>.</li>
+  </ol>
+
+  <h3>Ending the Day</h3>
+  <p>No action required. You can leave the kiosk playing or disarm it. To fully shut down:</p>
+  <ol class="steps">
+    <li>Open Admin and tap <strong>"Disarm &amp; Stop"</strong>.</li>
+    <li>Tap <strong>"Quit Kiosk"</strong> on the idle screen (confirm when prompted).</li>
+    <li>Power off the headset normally.</li>
+  </ol>
+
+  <h3>Preview Mode</h3>
+  <p>Use <strong>Preview</strong> to test a video without arming it. Preview plays the video immediately but does not arm the kiosk. When preview ends or you stop it, the previous armed state is restored.</p>
+
+  <div class="callout">
+    <strong>Tip:</strong> The kiosk stores its state on the device. After a power cycle, it will auto-play the last armed video. No network or internet connection is needed.
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  6. TROUBLESHOOTING                                                  -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="trouble">
+  <h2>6. Troubleshooting</h2>
+
+  <div class="trouble-item">
+    <p class="symptom">📺 "No videos found" in the admin panel</p>
+    <p class="cause">The PoeticsVideos folder is empty or contains no supported video files.</p>
+    <p class="fix">Place .mp4, .mkv, or .webm files in <code>/sdcard/PoeticsVideos/</code>. Check that the folder exists and filenames are correct. Close and reopen the admin panel to refresh.</p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">🔒 "Storage Access Required" message on first launch</p>
+    <p class="cause">The app needs MANAGE_EXTERNAL_STORAGE permission to read videos.</p>
+    <p class="fix">Tap the prompt to grant permission, or run: <code>adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow</code></p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">🎬 Video plays but looks wrong — doubled, squished, or stretched</p>
+    <p class="cause">The app detected the wrong video format. This can happen if the filename doesn't match the actual video type.</p>
+    <p class="fix">Rename the file using the naming conventions in Section 4. For example, a 4096×4096 top-bottom stereo video should have <code>_360</code> or <code>_TB</code> in its name. 4096×2048 mono video should have <code>_360</code>.</p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">🎬 Brief flash or flicker when switching from intro to main video</p>
+    <p class="cause">[FIXED in v1.0] Previously a known timing issue. Should no longer occur.</p>
+    <p class="fix">If you still see this, make sure you're running the latest APK version. Contact your administrator.</p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">💤 After sleeping and waking, the first 1–2 seconds of intro are missing</p>
+    <p class="cause">Known limitation: the VR compositor needs ~2 seconds to reinitialize the video surface after sleep.</p>
+    <p class="fix">The intro still plays — only the very beginning may be skipped. If this is critical, use a longer intro video (5+ seconds) so the important content isn't lost.</p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">🖥️ App shows a black screen or doesn't start</p>
+    <p class="cause">Possible: permission not granted, corrupted app data, or missing video files.</p>
+    <p class="fix">Try these in order:<br>
+    1. Grant storage permission: <code>adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow</code><br>
+    2. Clear app data and restart: <code>adb shell pm clear com.poetics.kiosk</code><br>
+    3. Reinstall the APK.</p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">🔊 No sound during playback</p>
+    <p class="cause">Volume may be muted or too low.</p>
+    <p class="fix">The app sets volume to 70% on auto-play. Use the headset's volume buttons to adjust. Check that the headset isn't in do-not-disturb mode.</p>
+  </div>
+
+  <div class="trouble-item">
+    <p class="symptom">📝 Subtitles don't appear even though the toggle is ON</p>
+    <p class="cause">The subtitle file is missing, misnamed, or in an unsupported format.</p>
+    <p class="fix">Place a <strong>.srt</strong> or <strong>.vtt</strong> file with the <em>exact same name</em> as your video in the PoeticsVideos folder. Example: <code>my_video.mp4</code> → <code>my_video.srt</code>. The admin panel shows a CC badge next to videos with sidecar files, and a "✓ Sidecar found" indicator in the Preferences section.</p>
+  </div>
+
+  <h3>Getting Help</h3>
+  <p>If you encounter an issue not listed here:</p>
+  <ol class="steps">
+    <li>Note the exact symptoms and what you were doing when it happened.</li>
+    <li>Check which video file was armed and its format.</li>
+    <li>Contact your Poetics administrator with these details.</li>
+  </ol>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!--  7. DEPLOYMENT NOTES                                                 -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="deploy">
+  <h2>7. Deployment Notes</h2>
+
+  <h3>Offline Operation</h3>
+  <p>The kiosk app is <strong>fully offline</strong>. It does not require WiFi, internet, or any network connection after installation. All videos are stored locally on the headset.</p>
+
+  <h3>Auto-Start on Boot</h3>
+  <p>If the kiosk is armed, it launches automatically when the headset powers on. No user interaction needed. This makes it ideal for unattended installations.</p>
+
+  <h3>Persistent State</h3>
+  <p>All settings survive power cycles and app restarts:</p>
+  <ul style="color: var(--text-secondary); padding-left: 24px; margin-bottom: 12px;">
+    <li>Armed video selection</li>
+    <li>Intro Video toggle state</li>
+    <li>Subtitles toggle state</li>
+  </ul>
+
+  <h3>Lock-Task Mode (Device Owner only)</h3>
+  <p>If the headset is configured as a dedicated device (device-owner mode), the kiosk can lock itself to the foreground. Users cannot exit the app without the admin volume-button combo. In standard deployments, the app simply runs fullscreen without locking — no screen-pinning prompt appears.</p>
+
+  <h3>Admin Exit (360° Playback)</h3>
+  <p>During 360° playback, the headset is fully immersed. To exit back to the admin panel, hold <strong>Volume Up + Volume Down</strong> together for 3 seconds. This disarms the kiosk and returns to the idle screen.</p>
+
+  <div class="callout warn">
+    <strong>Note:</strong> The Oculus controller B button and back gestures do NOT work during immersive playback — only the hardware volume button combo exits.
+  </div>
+
+  <h3>Video Storage</h3>
+  <p>All videos live at <code>/sdcard/PoeticsVideos/</code>. The Quest's internal storage capacity limits how many videos you can store. High-resolution 360° videos can be very large (several GB each). Plan accordingly.</p>
+
+  <h3>Technical Details for Administrators</h3>
+  <table>
+    <tr><th>Setting</th><th>Value</th></tr>
+    <tr><td>Package name</td><td>com.poetics.kiosk</td></tr>
+    <tr><td>Min SDK</td><td>32 (Android 12L / Horizon OS v69+)</td></tr>
+    <tr><td>Target SDK</td><td>35</td></tr>
+    <tr><td>Video directory</td><td>/sdcard/PoeticsVideos/</td></tr>
+    <tr><td>Required permission</td><td>MANAGE_EXTERNAL_STORAGE</td></tr>
+    <tr><td>360° engine</td><td>Meta Spatial SDK 0.13.0</td></tr>
+    <tr><td>Video player</td><td>Media3 ExoPlayer 1.5.1</td></tr>
+  </table>
+
+  <div class="footer">
+    Poetics Kiosk Operator Manual &nbsp;·&nbsp; v1.0 &nbsp;·&nbsp; June 2026<br>
+    © Poetics — All rights reserved.
+  </div>
+</section>
+
+</body>
+</html>
