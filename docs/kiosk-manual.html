@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Poetics Kiosk — Operator Manual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:           hsl(240 14% 5%);
+    --bg-2:         hsl(240 12% 6%);
+    --card:         hsl(240 9% 8%);
+    --card-raised:  hsl(240 8% 9%);
+    --cobalt:       hsl(217 98% 71%);
+    --cobalt-dim:   hsl(217 70% 55%);
+    --cobalt-glow:  hsla(217 98% 71% / 0.12);
+    --cobalt-ghost: hsla(217 98% 71% / 0.06);
+    --text:         hsl(60 11% 93%);
+    --text-muted:   hsl(240 8% 65%);
+    --text-tertiary:hsl(240 8% 40%);
+    --success:      hsl(142 60% 50%);
+    --warning:      hsl(38 92% 60%);
+    --error:        hsl(0 70% 55%);
+    --border:       hsla(240 8% 100% / 0.07);
+    --border-md:    hsla(240 8% 100% / 0.11);
+    --radius:       0.875rem;
+    --radius-sm:    0.5rem;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Figtree', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg); color: var(--text); font-weight: 300;
+    line-height: 1.7; font-size: 10.5pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .cover {
+    min-height: 100vh; display: flex; flex-direction: column;
+    justify-content: center; align-items: center; text-align: center;
+    page-break-after: always; padding: 80px 48px; position: relative;
+    background: radial-gradient(ellipse 80% 60% at 50% 45%, var(--cobalt-ghost) 0%, transparent 100%), var(--bg);
+  }
+  .cover::before {
+    content: ''; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%); width: 600px; height: 600px;
+    background: radial-gradient(circle, var(--cobalt-glow) 0%, transparent 70%);
+    border-radius: 50%; pointer-events: none;
+  }
+  .cover .logo { width: 280px; margin-bottom: 56px; position: relative; z-index: 1; }
+  .cover h1 { font-size: 38pt; font-weight: 300; letter-spacing: -0.02em; line-height: 1.06; color: var(--text); position: relative; z-index: 1; margin-bottom: 12px; }
+  .cover .subtitle { font-size: 14pt; color: var(--text-muted); font-weight: 300; position: relative; z-index: 1; }
+  .cover .meta { color: var(--text-tertiary); font-size: 9pt; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; position: relative; z-index: 1; margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--border); }
+  .page { max-width: 720px; margin: 0 auto; padding: 64px 52px; page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  h2 { font-size: 18pt; font-weight: 300; letter-spacing: -0.01em; line-height: 1.1; color: var(--text); margin-bottom: 32px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  h2::before { content: ''; display: inline-block; width: 4px; height: 1.1em; background: var(--cobalt); border-radius: 2px; margin-right: 14px; vertical-align: text-bottom; }
+  h3 { font-size: 12pt; font-weight: 500; line-height: 1.3; color: var(--text); margin: 36px 0 14px; }
+  h3:first-of-type { margin-top: 0; }
+  p { margin-bottom: 12px; color: var(--text-muted); }
+  .overline { font-size: 9px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 8px; }
+  .overline::after { content: ''; display: block; width: 32px; height: 1px; background: var(--border-md); margin-top: 6px; }
+  .quick-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px 32px; margin: 24px 0; }
+  .quick-card h3 { margin-top: 0; color: var(--cobalt); font-weight: 500; }
+  .quick-card ol { padding-left: 22px; color: var(--text-muted); font-weight: 400; }
+  .quick-card ol li { margin-bottom: 10px; }
+  .quick-card ol li::marker { color: var(--cobalt); font-weight: 600; }
+  ol.steps { padding-left: 22px; }
+  ol.steps li { margin-bottom: 14px; color: var(--text-muted); font-weight: 400; }
+  ol.steps li strong { color: var(--cobalt); font-weight: 500; }
+  ul { color: var(--text-muted); padding-left: 24px; margin-bottom: 16px; font-weight: 400; }
+  ul li strong { color: var(--text); }
+  table { width: 100%; border-collapse: collapse; margin: 20px 0 28px; font-size: 10pt; font-weight: 400; }
+  th { text-align: left; color: var(--text-tertiary); font-weight: 500; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 8pt; letter-spacing: 0.12em; text-transform: uppercase; }
+  td { padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text-muted); }
+  td:first-child { color: var(--text); font-weight: 500; }
+  tr:hover td { background: var(--cobalt-ghost); }
+  .cmd { background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px 18px; margin: 14px 0; font-family: 'SF Mono', 'JetBrains Mono', monospace; font-size: 9pt; font-weight: 400; color: var(--success); overflow-x: auto; white-space: pre-wrap; word-break: break-all; line-height: 1.6; }
+  .cmd .c { color: var(--text-tertiary); }
+  .cmd .p { color: var(--cobalt); }
+  code { background: var(--card-raised); color: var(--cobalt-dim); padding: 2px 7px; border-radius: 4px; font-size: 9.5pt; font-weight: 400; }
+  .callout { border-left: 3px solid var(--cobalt); background: var(--cobalt-ghost); padding: 14px 20px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 20px 0; font-size: 10pt; font-weight: 400; color: var(--text-muted); }
+  .callout strong { color: var(--text); }
+  .callout.warn { border-left-color: var(--warning); background: hsla(38 92% 60% / 0.08); }
+  .callout.err { border-left-color: var(--error); background: hsla(0 70% 55% / 0.08); }
+  .callout.exit { border-left-color: var(--error); border-width: 3px; background: hsla(0 70% 55% / 0.05); padding: 18px 24px; font-size: 11pt; }
+  .callout.exit strong { color: var(--error); font-size: 13pt; display: block; margin-bottom: 8px; }
+  .callout.exit em { color: var(--text); font-weight: 500; }
+  .trouble { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; margin: 14px 0; }
+  .trouble .sym { font-weight: 500; color: var(--text); font-size: 11pt; margin-bottom: 6px; }
+  .trouble .sym::before { content: ''; display: inline-block; width: 8px; height: 8px; background: var(--warning); border-radius: 50%; margin-right: 10px; }
+  .trouble .cause { color: var(--text-muted); font-size: 10pt; margin: 6px 0 4px; }
+  .trouble .fix { color: var(--success); font-size: 10pt; }
+  .trouble .fix strong { color: var(--text); font-weight: 500; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 9px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+  .badge-armed { background: hsla(142 60% 50% / 0.14); color: var(--success); }
+  .badge-disarmed { background: var(--card-raised); color: var(--text-tertiary); }
+  .badge-360 { background: var(--cobalt-ghost); color: var(--cobalt); }
+  .badge-flat { background: var(--card-raised); color: var(--text-muted); }
+  .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0; }
+  .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; }
+  .stat-card .label { font-size: 8pt; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 8px; }
+  .stat-card .value { font-size: 14pt; font-weight: 500; color: var(--text); }
+  .footer { text-align: center; color: var(--text-tertiary); font-size: 8pt; font-weight: 400; letter-spacing: 0.08em; padding: 40px 0 20px; border-top: 1px solid var(--border); margin-top: 48px; }
+  .toc { list-style: none; padding: 0; }
+  .toc li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 11pt; font-weight: 400; display: flex; justify-content: space-between; }
+  .toc li a { color: var(--text-muted); text-decoration: none; }
+  .toc li a:hover { color: var(--cobalt); }
+  .toc li .num { color: var(--text-tertiary); font-size: 9pt; font-weight: 500; }
+  @media print {
+    @page { size: A4; margin: 0; }
+    body { font-size: 10pt; }
+    .cover { height: 100vh; page-break-after: always; }
+    .page { max-width: 100%; padding: 56px 64px; page-break-after: always; page-break-inside: avoid; }
+    .page:last-child { page-break-after: auto; }
+    .trouble { page-break-inside: avoid; }
+    .quick-card { page-break-inside: avoid; }
+    .callout { page-break-inside: avoid; }
+    .card-grid { page-break-inside: avoid; }
+    table { page-break-inside: avoid; }
+    .cmd { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <img class="logo"
+       src="data:image/png;base64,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"
+       alt="Poetics Kiosk" />
+  <h1>Operator Manual</h1>
+  <p class="subtitle">Offline VR video playback for Meta Quest headsets</p>
+  <p class="meta">Version 1.0.0 · June 2026 · com.poetics.kiosk</p>
+</section>
+
+<section class="page">
+  <h2>Contents</h2>
+  <ol class="toc">
+    <li><a href="#quick">Quick start</a><span class="num">3</span></li>
+    <li><a href="#setup">Detailed setup</a><span class="num">4</span></li>
+    <li><a href="#admin">Admin panel reference</a><span class="num">5</span></li>
+    <li><a href="#videos">Video requirements</a><span class="num">6</span></li>
+    <li><a href="#operations">Day-to-day operations</a><span class="num">7</span></li>
+    <li><a href="#trouble">Troubleshooting</a><span class="num">8</span></li>
+    <li><a href="#deploy">Deployment notes</a><span class="num">9</span></li>
+  </ol>
+</section>
+
+<section class="page" id="quick">
+  <h2>Quick start</h2>
+  <div class="quick-card">
+    <p class="overline">30-second setup</p>
+    <ol>
+      <li><strong>Install</strong> the APK on the Quest headset.</li>
+      <li><strong>Place videos</strong> in <code>/sdcard/PoeticsVideos/</code>.</li>
+      <li><strong>Open the app</strong> — you'll see the idle screen with the Poetics Kiosk logo.</li>
+      <li><strong>Tap "Open Admin"</strong> to access the control panel.</li>
+      <li><strong>Select a video</strong> from the Experiences list.</li>
+      <li><strong>Toggle options</strong> — Intro Video and Subtitles.</li>
+      <li><strong>Tap "Arm Kiosk"</strong> — playback starts and loops.</li>
+    </ol>
+  </div>
+  <p class="overline">What you need</p>
+  <table>
+    <tr><th>Item</th><th>Detail</th></tr>
+    <tr><td>Headset</td><td>Meta Quest 3 / 3S / Pro — Horizon OS v69+</td></tr>
+    <tr><td>APK</td><td>Poetics Kiosk (provided by your administrator)</td></tr>
+    <tr><td>Video files</td><td>.mp4, .mkv, or .webm — see Section 4</td></tr>
+    <tr><td>Storage</td><td>USB-C transfer or wireless file manager</td></tr>
+  </table>
+  <div class="callout exit">
+    <strong>⚠ How to exit 360° playback</strong>
+    When immersive video is playing, the controller and back button <em>do not work</em>. Hold <strong>Volume Up + Volume Down</strong> together for 3 seconds to exit and return to the idle screen.
+  </div>
+  <div class="callout">
+    <strong>Once armed, the kiosk remembers.</strong> Settings persist across restarts. Set it up once and leave it unattended.
+  </div>
+</section>
+
+<section class="page" id="setup">
+  <h2>Detailed setup</h2>
+  <p class="overline">Installing the app</p>
+  <p>You'll receive an APK from your administrator. Install using one of these methods:</p>
+  <ol class="steps">
+    <li><strong>Via ADB</strong> (recommended):
+      <div class="cmd"><span class="c"># Connect Quest via USB and run:</span>
+adb install poetics-kiosk.apk
+adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow</div>
+    </li>
+    <li><strong>Via SideQuest</strong> — drag the APK onto the SideQuest window.</li>
+    <li><strong>Via file manager</strong> — navigate to the APK on the headset and tap to install.</li>
+  </ol>
+  <div class="callout warn">
+    <strong>Storage permission required.</strong> The app needs access to <code>/sdcard/PoeticsVideos/</code>. Grant when prompted, or pre-grant via ADB.
+  </div>
+  <p class="overline">Transferring videos</p>
+  <p>Place video files in <code>/sdcard/PoeticsVideos/</code> on the headset:</p>
+  <ul>
+    <li><strong>USB:</strong> Connect headset to computer, drag files into the PoeticsVideos folder.</li>
+    <li><strong>Wireless:</strong> Use the Quest file manager or SideQuest.</li>
+    <li><strong>ADB push:</strong> <div class="cmd">adb push your_video.mp4 /sdcard/PoeticsVideos/</div></li>
+  </ul>
+  <p class="overline">Intro video (optional)</p>
+  <p>Place a file named <code>intro.mp4</code> in the PoeticsVideos folder. It must be a <strong>360° video</strong> (MONO or STEREO) — flat 2D videos will not render correctly as an intro. The toggle in admin controls whether it plays. The intro is hidden from the Experiences list — a checkmark confirms it's present.</p>
+  <p class="overline">Subtitles (optional)</p>
+  <p>Place an <code>.srt</code> or <code>.vtt</code> file with the <em>same name</em> as your video:</p>
+  <div class="cmd">Feather_360.mp4
+Feather_360.srt   <span class="c">← automatically detected</span></div>
+  <p>Enable subtitles in admin. They appear in white bold text below your eye line and follow head movement.</p>
+</section>
+
+<section class="page" id="admin">
+  <h2>Admin panel reference</h2>
+  <p class="overline">Opening admin</p>
+  <table>
+    <tr><th>From</th><th>How</th></tr>
+    <tr><td>Idle screen</td><td>Tap <strong>"Open Admin"</strong></td></tr>
+    <tr><td>Flat playback</td><td><strong>Long-press</strong> anywhere on screen (3 seconds)</td></tr>
+    <tr><td>360° playback</td><td>Hold <strong>Volume Up + Down</strong> for 3 seconds to exit playback → returns to idle screen → tap <strong>Open Admin</strong></td></tr>
+  </table>
+  <p class="overline">Layout</p>
+  <p>Two-column design: <strong>Left</strong> — Experiences list with format badges; <strong>Right</strong> — Preferences (toggles) + Actions (buttons). A status card at the top shows the current armed state.</p>
+  <p class="overline">Controls</p>
+  <table>
+    <tr><th>Button</th><th>Action</th></tr>
+    <tr><td>Arm Kiosk</td><td>Saves selection and starts playback. Survives restarts.</td></tr>
+    <tr><td>Preview</td><td>Plays without arming. For testing videos.</td></tr>
+    <tr><td>Disarm &amp; Stop</td><td>Stops playback, clears armed state. Returns to idle.</td></tr>
+    <tr><td>Clear Selection</td><td>Deselects the current video.</td></tr>
+    <tr><td>Subtitles toggle</td><td>Enables/disables subtitle rendering. Persists across restarts.</td></tr>
+    <tr><td>Intro Video toggle</td><td>Enables/disables intro before main content. Persists.</td></tr>
+  </table>
+  <p class="overline">Status</p>
+  <p>The status card shows <span class="badge badge-armed">Armed</span> or <span class="badge badge-disarmed">Disarmed</span> with the video name and active options.</p>
+</section>
+
+<section class="page" id="videos">
+  <h2>Video requirements</h2>
+  <p class="overline">Supported formats</p>
+  <table>
+    <tr><th>Type</th><th>Layout</th><th>Typical resolution</th></tr>
+    <tr><td><span class="badge badge-360">360°</span> MONO</td><td>Equirectangular, 2:1</td><td>4096×2048 or higher</td></tr>
+    <tr><td><span class="badge badge-360">360°</span> STEREO TB</td><td>Equirectangular, top-bottom, 1:1</td><td>4096×4096 or higher</td></tr>
+    <tr><td><span class="badge badge-360">360°</span> STEREO LR</td><td>Equirectangular, left-right, ~4:1</td><td>8192×2048 or higher</td></tr>
+    <tr><td><span class="badge badge-flat">FLAT</span></td><td>Standard 2D video</td><td>Any</td></tr>
+  </table>
+  <p class="overline">Auto-detection from filename</p>
+  <table>
+    <tr><th>Name contains</th><th>Detected as</th></tr>
+    <tr><td><code>_360</code></td><td>360° Equirectangular</td></tr>
+    <tr><td><code>_180</code></td><td>180° Equirectangular</td></tr>
+    <tr><td><code>_TB</code> or <code>_OU</code></td><td>Top-Bottom Stereo</td></tr>
+    <tr><td><code>_LR</code> or <code>_SBS</code></td><td>Left-Right Stereo</td></tr>
+    <tr><td>None of the above</td><td>Flat 2D</td></tr>
+  </table>
+  <div class="callout warn">
+    <strong>Even without filename hints,</strong> the app checks actual video dimensions. A 4096×4096 file is automatically treated as Top-Bottom stereo.
+  </div>
+  <p class="overline">File types</p>
+  <p><strong>Video:</strong> .mp4, .mkv, .webm &nbsp;·&nbsp; <strong>Subtitles:</strong> .srt, .vtt<br>
+  <strong>Location:</strong> <code>/sdcard/PoeticsVideos/</code></p>
+  <div class="callout">
+    <strong>The filename <code>intro.mp4</code> is reserved.</strong> It is hidden from the Experiences list and controlled by the Intro Video toggle in admin. It must be a 360° video (MONO or STEREO) and placed in the same folder.
+  </div>
+</section>
+
+<section class="page" id="operations">
+  <h2>Day-to-day operations</h2>
+  <p class="overline">Starting the day</p>
+  <ol class="steps">
+    <li>Power on the Quest headset.</li>
+    <li>The kiosk launches automatically if armed (survives reboots).</li>
+    <li>If "Disarmed", open Admin and arm a video.</li>
+    <li>If not auto-launched, find <strong>Poetics Kiosk</strong> in the app library.</li>
+  </ol>
+  <p class="overline">During operation</p>
+  <ul>
+    <li>The video <strong>loops continuously</strong> — no interaction needed.</li>
+    <li>The screen stays on during playback.</li>
+    <li>After sleep/wake, the experience restarts from the intro (if enabled).</li>
+  </ul>
+
+  <div class="callout exit">
+    <strong>⚠ Exiting 360° playback</strong>
+    Hold <strong>Volume Up + Volume Down</strong> together for 3 seconds. The controller back button and gestures <em>do not work</em> during immersive video. This is the only way to exit.
+  </div>
+  <p class="overline">Switching videos</p>
+  <ol class="steps">
+    <li><strong>If 360° is playing:</strong> Volume-combo exit first (Vol Up + Down for 3s), then tap Open Admin on the idle screen.</li>
+    <li>Open Admin → <strong>Disarm &amp; Stop</strong></li>
+    <li>Select a different video from Experiences.</li>
+    <li>Adjust toggles → <strong>Arm Kiosk</strong></li>
+  </ol>
+  <p class="overline">Ending the day</p>
+  <ol class="steps">
+    <li><strong>If 360° is playing:</strong> Volume-combo exit first (hold Vol Up + Down for 3s).</li>
+    <li>Open Admin → <strong>Disarm &amp; Stop</strong></li>
+    <li>On idle screen, tap <strong>Quit Kiosk</strong> and confirm.</li>
+    <li>Power off normally.</li>
+  </ol>
+  <div class="callout">
+    <strong>Preview mode</strong> lets you test a video without arming. The previous armed state is preserved when preview ends.
+  </div>
+</section>
+
+<section class="page" id="trouble">
+  <h2>Troubleshooting</h2>
+  <div class="trouble">
+    <p class="sym">"No videos found" in admin</p>
+    <p class="cause">The PoeticsVideos folder is empty or contains no supported files.</p>
+    <p class="fix"><strong>Fix:</strong> Place .mp4, .mkv, or .webm files in <code>/sdcard/PoeticsVideos/</code>. Close and reopen admin to refresh.</p>
+  </div>
+  <div class="trouble">
+    <p class="sym">"Storage Access Required" on first launch</p>
+    <p class="cause">The app needs MANAGE_EXTERNAL_STORAGE to read videos.</p>
+    <p class="fix"><strong>Fix:</strong> Grant when prompted, or run: <code>adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow</code></p>
+  </div>
+  <div class="trouble">
+    <p class="sym">Video looks wrong — doubled, squished, or stretched</p>
+    <p class="cause">The app detected the wrong format. Usually a filename mismatch.</p>
+    <p class="fix"><strong>Fix:</strong> Rename using conventions in Section 4. E.g., TB stereo → include <code>_360</code> or <code>_TB</code> in the filename.</p>
+  </div>
+  <div class="trouble">
+    <p class="sym">Brief flicker when switching from intro to main video</p>
+    <p class="cause"><strong>Fixed in v1.0.</strong> Should not occur on current builds.</p>
+    <p class="fix"><strong>Fix:</strong> Make sure you're running the latest APK. Contact your administrator if this persists.</p>
+  </div>
+  <div class="trouble">
+    <p class="sym">First 1–2 seconds of intro missing after sleep/wake</p>
+    <p class="cause">The VR compositor needs ~2 seconds to reinitialize the video surface.</p>
+    <p class="fix"><strong>Workaround:</strong> Use a longer intro (5+ seconds) so critical content isn't skipped.</p>
+  </div>
+  <div class="trouble">
+    <p class="sym">Black screen or app doesn't start</p>
+    <p class="cause">Permission not granted, corrupted data, or missing files.</p>
+    <p class="fix"><strong>Fix:</strong> 1) Grant storage via ADB. 2) Clear app data: <code>adb shell pm clear com.poetics.kiosk</code>. 3) Reinstall APK.</p>
+  </div>
+  <div class="trouble">
+    <p class="sym">No sound during playback</p>
+    <p class="cause">Volume too low, muted, or do-not-disturb active.</p>
+    <p class="fix"><strong>Fix:</strong> Use volume buttons to adjust. The app sets 70% volume on auto-play. Check DnD settings.</p>
+  </div>
+  <div class="trouble">
+    <p class="sym">Subtitles don't appear with toggle ON</p>
+    <p class="cause">Subtitle file missing, misnamed, or unsupported format.</p>
+    <p class="fix"><strong>Fix:</strong> Place an .srt or .vtt file with the exact same name as the video in PoeticsVideos. Example: <code>my_video.mp4</code> → <code>my_video.srt</code>.</p>
+  </div>
+  <p class="overline" style="margin-top:28px;">Getting help</p>
+  <p>Note the exact symptoms and which video was armed. Contact your Poetics administrator.</p>
+</section>
+
+<section class="page" id="deploy">
+  <h2>Deployment notes</h2>
+  <div class="card-grid">
+    <div class="stat-card">
+      <p class="label">Connectivity</p>
+      <p class="value">Fully offline</p>
+    </div>
+    <div class="stat-card">
+      <p class="label">Auto-start</p>
+      <p class="value">On boot if armed</p>
+    </div>
+    <div class="stat-card">
+      <p class="label">State</p>
+      <p class="value">Persistent</p>
+    </div>
+    <div class="stat-card">
+      <p class="label">Video storage</p>
+      <p class="value">/sdcard/PoeticsVideos/</p>
+    </div>
+  </div>
+  <p class="overline">Offline operation</p>
+  <p>The kiosk requires <strong>no network connection</strong> after installation. All videos are stored locally on the headset. No WiFi, no internet, no pairing required.</p>
+  <p class="overline">Persistent state</p>
+  <p>All settings survive power cycles: armed video, intro toggle, subtitles toggle. After a restart, the kiosk auto-plays the last armed video.</p>
+  <p class="overline">Lock-task mode</p>
+  <p>If the headset is a dedicated device (device-owner), the kiosk locks itself to the foreground. In standard deployments, it runs fullscreen without locking — no screen-pinning prompt appears.</p>
+  <div class="callout warn">
+    <strong>360° exit:</strong> During immersive playback, hold <strong>Volume Up + Down</strong> for 3 seconds to return to idle. Controller buttons do not work in this mode.
+  </div>
+  <p class="overline">Technical reference</p>
+  <table>
+    <tr><th>Setting</th><th>Value</th></tr>
+    <tr><td>Package</td><td>com.poetics.kiosk</td></tr>
+    <tr><td>Min SDK</td><td>32 (Horizon OS v69+)</td></tr>
+    <tr><td>Video directory</td><td>/sdcard/PoeticsVideos/</td></tr>
+    <tr><td>Permission</td><td>MANAGE_EXTERNAL_STORAGE</td></tr>
+    <tr><td>360° engine</td><td>Meta Spatial SDK 0.13.0</td></tr>
+    <tr><td>Video player</td><td>Media3 ExoPlayer 1.5.1</td></tr>
+  </table>
+  <div class="footer">
+    Poetics Kiosk · Operator Manual v1.0 · June 2026 · © Poetics
+  </div>
+</section>
+
+</body>
+</html>

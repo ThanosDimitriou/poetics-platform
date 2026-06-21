@@ -43,6 +43,11 @@ Before any non-trivial task, read:
 6. **Edge Functions get deployed explicitly.** Deploy only when asked or when the function has changed and needs to go live.
 7. **Leave the repo better than you found it.** If you touch a file with known issues, offer to fix them; do not silently leave them.
 
+## Modules
+
+- **`apps/headset-android/`** — VR headset companion app (Quest 3S). Dashboard-paired, realtime-driven.
+- **`apps/kiosk/`** — Standalone offline kiosk APK. Fully autonomous — no dashboard, no pairing, no network. See skill `poetics-kiosk` for architecture, state model, lock-task policy, and development rules.
+
 ## Key facts
 
 - Supabase project ref: `dwgifesmojknuwjgdxgc`

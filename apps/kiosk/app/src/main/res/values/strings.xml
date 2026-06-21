@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Poetics Kiosk</string>
+    <string name="admin_title">Poetics Kiosk — Admin</string>
+    <string name="admin_pin_hint">Enter PIN to access kiosk controls</string>
+    <string name="kiosk_armed">ARMED</string>
+    <string name="kiosk_disarmed">Disarmed</string>
+    <string name="action_arm">Arm Kiosk</string>
+    <string name="action_disarm">Disarm &amp; Stop</string>
+    <string name="action_clear">Clear Selection</string>
+    <string name="action_preview">Preview Video</string>
+    <string name="action_quit">Quit Kiosk</string>
+    <string name="action_open_admin">Open Admin</string>
+    <string name="kiosk_idle_title">Poetics Kiosk</string>
+    <string name="playback_finished">Playback Finished</string>
+    <string name="playback_error">Playback Error</string>
+</resources>
