@@ -23,6 +23,12 @@ object Constants {
     /** Admin PIN (default 0000). */
     const val ADMIN_DEFAULT_PIN = "0000"
 
+    /** Intro video file name — hidden from video picker, toggled in admin. */
+    const val INTRO_VIDEO_NAME = "intro.mp4"
+
+    /** Key for the intro video enabled flag. */
+    const val PREF_INTRO_ENABLED = "intro_enabled"
+
     /** Long-press duration to open admin panel (ms). */
     const val ADMIN_LONG_PRESS_MS = 3_000L
 

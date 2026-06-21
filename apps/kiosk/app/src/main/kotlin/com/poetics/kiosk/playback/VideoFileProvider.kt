@@ -19,6 +19,7 @@ object VideoFileProvider {
         if (!videoDir.exists() || !videoDir.isDirectory) return emptyList()
         return videoDir.listFiles()
             ?.filter { it.isFile && it.extension.lowercase() in Constants.VIDEO_EXTENSIONS }
+            ?.filter { it.name != Constants.INTRO_VIDEO_NAME }
             ?.map { it.name }
             ?.sorted()
             ?: emptyList()

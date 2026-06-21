@@ -36,6 +36,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     private var exoPlayer: ExoPlayer? = null
     private var videoPanelEntity: Entity? = null
+    private var stereoPanelEntity: Entity? = null
     private var subtitlePanelEntity: Entity? = null
     private var subtitleTextView: TextView? = null
     private var currentSurface: Surface? = null
@@ -59,17 +60,19 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         }
     }
 
-    private val VIDEO_PANEL_ID = 1001
-    private val SUBTITLE_PANEL_ID = 1002
+    private val VIDEO_PANEL_ID_MONO = 1001
+    private val VIDEO_PANEL_ID_STEREO = 1002
+    private val SUBTITLE_PANEL_ID = 2001
     private val SPHERE_RADIUS = 300.0f
-    private val FLAT_PANEL_WIDTH = 4.0f
-    private val FLAT_PANEL_HEIGHT = 2.25f
-    private val FLAT_PANEL_DISTANCE = -3.0f
-    private val FLAT_PANEL_HEIGHT_FROM_FLOOR = 1.4f
+
+    // ── Panel state ────────────────────────────────────────
+    private var monoSurface: Surface? = null
+    private var stereoScreen: Surface? = null
+    private var activePanelId: Int = VIDEO_PANEL_ID_MONO
 
     // Subtitle constants (from VR player)
     private val SUBTITLE_DISTANCE_M = 5.8f
-    private val SUBTITLE_VERTICAL_ANGLE_DEGREES = 7.0f
+    private val SUBTITLE_VERTICAL_ANGLE_DEGREES = 10.0f
     private val SUBTITLE_PANEL_WIDTH_DEGREES = 34.0f
     private val SUBTITLE_PANEL_HEIGHT_DEGREES = 7.4f
     private val SUBTITLE_TEXT_SIZE_SP = 17.0f
@@ -101,25 +104,27 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         if (!File(Constants.VIDEO_DIR, videoFileName).exists()) {
             Log.e(TAG, "Video file not found: $videoFileName"); finish(); return
         }
-        Log.i(TAG, "processIntent — video=$videoFileName format=${currentVideoFormat()}")
+        Log.i(TAG, "processIntent — video=$videoFileName format=${mainFormatFromIntent()}")
     }
 
     override fun onPause() {
         super.onPause()
-        if (!isFinishing && exoPlayer != null) {
-            handler.removeCallbacks(lifecyclePauseRunnable)
-            handler.postDelayed(lifecyclePauseRunnable, LIFECYCLE_PAUSE_GRACE_MS)
-        }
+        handler.removeCallbacks(lifecyclePauseRunnable)
+        // Mark for resume handling, but don't pause the player —
+        // keeping the decoder primed avoids rebuffering delay on wake.
+        pausedByLifecycle = true
     }
 
     override fun onResume() {
         super.onResume()
         handler.removeCallbacks(lifecyclePauseRunnable)
         if (pausedByLifecycle && exoPlayer != null) {
-            Log.i(TAG, "Headset woke — seeking to 0 and resuming")
+            Log.i(TAG, "Headset woke — playlist pre-buffered, seeking to start")
             pausedByLifecycle = false
-            exoPlayer?.seekTo(0L)
-            exoPlayer?.play()
+            val p = exoPlayer!!
+            currentSurface?.let { p.setVideoSurface(it) }
+            // Full playlist is already loaded — seek is instant, no rebuffering
+            p.seekTo(0, 0L)
         }
     }
 
@@ -128,20 +133,31 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     override fun registerFeatures(): List<SpatialFeature> = listOf(VRFeature(this))
 
     override fun registerPanels(): List<PanelRegistration> = listOf(
+        // MONO panel — used for MONO 360 content (e.g. intro, most Poetics videos)
         VideoSurfacePanelRegistration(
-            VIDEO_PANEL_ID,
-            surfaceConsumer = { _, s -> currentSurface = s; startPlayback(s) },
-            settingsCreator = { _ ->
-                val f = currentVideoFormat()
-                MediaPanelSettings(
-                    shape = shapeFor(f),
-                    display = displayFor(f),
-                    rendering = MediaPanelRenderOptions(
-                        stereoMode = stereoModeFor(f),
-                        zIndex = if (f.projection == VideoProjection.FLAT) 0 else -1,
-                    ),
-                )
+            VIDEO_PANEL_ID_MONO,
+            surfaceConsumer = { _, s ->
+                monoSurface = s
+                if (exoPlayer != null && activePanelId == VIDEO_PANEL_ID_MONO) {
+                    exoPlayer?.setVideoSurface(s)
+                    currentSurface = s
+                }
+                onSurfaceReady()
             },
+            settingsCreator = { _ -> panelSettingsFor(VideoStereoMode.MONO) },
+        ),
+        // Stereo panel — used for TOP_BOTTOM / LEFT_RIGHT content
+        VideoSurfacePanelRegistration(
+            VIDEO_PANEL_ID_STEREO,
+            surfaceConsumer = { _, s ->
+                stereoScreen = s
+                if (exoPlayer != null && activePanelId == VIDEO_PANEL_ID_STEREO) {
+                    exoPlayer?.setVideoSurface(s)
+                    currentSurface = s
+                }
+                onSurfaceReady()
+            },
+            settingsCreator = { _ -> panelSettingsFor(VideoStereoMode.TOP_BOTTOM) },
         ),
         ViewPanelRegistration(
             SUBTITLE_PANEL_ID,
@@ -155,11 +171,16 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         super.onSceneReady()
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
         scene.setLightingEnvironment(Vector3(1f), Vector3(0f, 0f, 0f), -Vector3(1f, 3f, -2f))
-        val f = currentVideoFormat()
+        // Only the active panel is visible — prevents overlapping frozen frames
         videoPanelEntity = Entity.create(
-            Panel(VIDEO_PANEL_ID, MeshCollision.NoCollision),
-            Transform(poseFor(f)),
-            Visible(true),
+            Panel(VIDEO_PANEL_ID_MONO, MeshCollision.NoCollision),
+            Transform(poseFor360()),
+            Visible(false),
+        )
+        stereoPanelEntity = Entity.create(
+            Panel(VIDEO_PANEL_ID_STEREO, MeshCollision.NoCollision),
+            Transform(poseFor360()),
+            Visible(false),
         )
         subtitlePanelEntity = Entity.create(
             Panel(SUBTITLE_PANEL_ID, MeshCollision.NoCollision),
@@ -180,8 +201,9 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         exoPlayer?.release(); exoPlayer = null
-        currentSurface = null; subtitleTextView = null
-        subtitlePanelEntity = null; videoPanelEntity = null
+        currentSurface = null; monoSurface = null; stereoScreen = null
+        subtitleTextView = null
+        subtitlePanelEntity = null; videoPanelEntity = null; stereoPanelEntity = null
         Log.i(TAG, "Spatial playback destroyed")
     }
 
@@ -209,42 +231,115 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     // ── Playback ───────────────────────────────────────────
 
-    private fun startPlayback(surface: Surface) {
+    private var playlistSize: Int = 1
+    private var introFormat: VideoFormat? = null
+    private var mainFormat: VideoFormat = VideoFormat.FLAT_2D
+
+    /** Called when either panel surface is ready. Starts playback once both are ready. */
+    private fun onSurfaceReady() {
+        val mono = monoSurface ?: return
+        val stereo = stereoScreen ?: return
+        if (exoPlayer != null) return  // already started
+
         val videoFileName = intent.getStringExtra(EXTRA_VIDEO_FILE_NAME) ?: return
         val videoFile = File(Constants.VIDEO_DIR, videoFileName)
         if (!videoFile.exists()) return
         val subtitlesEnabled = intent.getBooleanExtra(EXTRA_SUBTITLES_ENABLED, false)
+        val introFileName = intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
 
-        val p = exoPlayer ?: ExoPlayer.Builder(this).build().also {
-            exoPlayer = it
-            it.addListener(object : Player.Listener {
+        // Detect formats
+        mainFormat = mainFormatFromIntent()
+        introFormat = null
+        if (introFileName != null) {
+            val introFile = File(Constants.VIDEO_DIR, introFileName)
+            if (introFile.exists()) {
+                introFormat = VideoFormat.fromFile(introFile)
+            }
+        }
+
+        // Build playlist: intro (if present) → main video
+        val items = mutableListOf<MediaItem>()
+        if (introFileName != null) {
+            val introFile = File(Constants.VIDEO_DIR, introFileName)
+            if (introFile.exists()) {
+                items.add(MediaItem.fromUri(android.net.Uri.fromFile(introFile)))
+            }
+        }
+        val mainItem = if (subtitlesEnabled)
+            SubtitleResolver.buildMediaItem(videoFileName, true, videoFile.parentFile ?: File(Constants.VIDEO_DIR))
+        else MediaItem.fromUri(android.net.Uri.fromFile(videoFile))
+        items.add(mainItem)
+        playlistSize = items.size
+
+        // Start on the surface matching the first item (intro if present, else main)
+        val firstFormat = if (introFormat?.usesImmersive == true) introFormat!! else mainFormat
+        activePanelId = panelIdFor(firstFormat)
+        showPanel(activePanelId)
+        val surface = if (activePanelId == VIDEO_PANEL_ID_MONO) mono else stereo
+        currentSurface = surface
+
+        Log.i(TAG, "Playback starting — intro=$introFileName introFmt=$introFormat mainFmt=$mainFormat panel=$activePanelId size=$playlistSize")
+
+        val p = ExoPlayer.Builder(this).build().also { player ->
+            exoPlayer = player
+            player.addListener(object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    val idx = player.currentMediaItemIndex
+                    val targetPanelId = panelIdFor(formatForIndex(idx))
+                    if (targetPanelId != activePanelId) {
+                        Log.i(TAG, "Panel switch: ${activePanelId}→${targetPanelId} for idx=$idx")
+                        player.playWhenReady = false
+                        activePanelId = targetPanelId
+                        showPanel(targetPanelId)
+                        val newSurface = if (targetPanelId == VIDEO_PANEL_ID_MONO) monoSurface!! else stereoScreen!!
+                        currentSurface = newSurface
+                        player.setVideoSurface(newSurface)
+                        player.playWhenReady = true
+                    }
+                }
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED) { disarmAndFinish() }
+                    if (state == Player.STATE_ENDED) {
+                        val firstPanelId = panelIdFor(formatForIndex(0))
+                        if (firstPanelId != activePanelId) {
+                            player.playWhenReady = false
+                            activePanelId = firstPanelId
+                            showPanel(firstPanelId)
+                            val s = if (firstPanelId == VIDEO_PANEL_ID_MONO) monoSurface!! else stereoScreen!!
+                            currentSurface = s
+                            player.setVideoSurface(s)
+                        }
+                        player.seekToDefaultPosition(0)
+                        player.playWhenReady = true
+                    }
                 }
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     Log.e(TAG, "Player error: ${error.message}", error); disarmAndFinish()
                 }
                 override fun onCues(cues: List<Cue>) {
-                    cueText(cues).let { text ->
-                        currentSubtitleText = text
-                        applySubtitleText(text)
-                    }
+                    cueText(cues).let { currentSubtitleText = it; applySubtitleText(it) }
                 }
             })
         }
 
         p.setVideoSurface(surface)
-        p.stop(); p.clearMediaItems()
-
-        val mediaItem = if (subtitlesEnabled)
-            SubtitleResolver.buildMediaItem(videoFileName, true, videoFile.parentFile ?: File(Constants.VIDEO_DIR))
-        else MediaItem.fromUri(android.net.Uri.fromFile(videoFile))
-
-        p.repeatMode = Player.REPEAT_MODE_OFF
-        p.setMediaItem(mediaItem, 0L)
+        p.setMediaItems(items, 0, 0L)
         p.playWhenReady = true
         p.prepare()
-        Log.i(TAG, "Playback started: $videoFileName subtitles=$subtitlesEnabled")
+        Log.i(TAG, "Playback started — playlist pre-buffered, size=$playlistSize")
+    }
+
+    private fun formatForIndex(index: Int): VideoFormat {
+        return if (index == 0 && introFormat?.usesImmersive == true) introFormat!! else mainFormat
+    }
+
+    private fun panelIdFor(f: VideoFormat): Int = when (f.stereoMode) {
+        VideoStereoMode.MONO -> VIDEO_PANEL_ID_MONO
+        else -> VIDEO_PANEL_ID_STEREO
+    }
+
+    private fun showPanel(panelId: Int) {
+        videoPanelEntity?.setComponents(Visible(panelId == VIDEO_PANEL_ID_MONO))
+        stereoPanelEntity?.setComponents(Visible(panelId == VIDEO_PANEL_ID_STEREO))
     }
 
     // ── Subtitle rendering ─────────────────────────────────
@@ -322,37 +417,40 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     // ── Format helpers ─────────────────────────────────────
 
-    private fun currentVideoFormat() = VideoFormat(
+    private fun mainFormatFromIntent() = VideoFormat(
         projection = intent.getStringExtra(EXTRA_PROJECTION)
             ?.let { runCatching { VideoProjection.valueOf(it) }.getOrNull() } ?: VideoProjection.EQUIRECT_360,
         stereoMode = intent.getStringExtra(EXTRA_STEREO_MODE)
             ?.let { runCatching { VideoStereoMode.valueOf(it) }.getOrNull() } ?: VideoStereoMode.MONO,
     )
-    private fun shapeFor(f: VideoFormat): MediaPanelShapeOptions = when (f.projection) {
-        VideoProjection.FLAT -> QuadShapeOptions(FLAT_PANEL_WIDTH, FLAT_PANEL_HEIGHT)
-        VideoProjection.EQUIRECT_180 -> Equirect180ShapeOptions(SPHERE_RADIUS)
-        VideoProjection.EQUIRECT_360 -> Equirect360ShapeOptions(SPHERE_RADIUS)
-        VideoProjection.EAC -> Equirect360ShapeOptions(SPHERE_RADIUS)
-        VideoProjection.FISHEYE -> Equirect180ShapeOptions(SPHERE_RADIUS)
+
+    private fun panelSettingsFor(stereo: VideoStereoMode): MediaPanelSettings {
+        return MediaPanelSettings(
+            shape = Equirect360ShapeOptions(SPHERE_RADIUS),
+            display = when (stereo) {
+                VideoStereoMode.MONO -> PixelDisplayOptions(4320, 2160)
+                else -> PixelDisplayOptions(4320, 4320)
+            },
+            rendering = MediaPanelRenderOptions(
+                stereoMode = when (stereo) {
+                    VideoStereoMode.MONO -> StereoMode.None
+                    VideoStereoMode.LEFT_RIGHT -> StereoMode.LeftRight
+                    VideoStereoMode.TOP_BOTTOM -> StereoMode.UpDown
+                },
+                zIndex = -1,
+            ),
+        )
     }
-    private fun stereoModeFor(f: VideoFormat) = when (f.stereoMode) {
-        VideoStereoMode.MONO -> StereoMode.None
-        VideoStereoMode.LEFT_RIGHT -> StereoMode.LeftRight
-        VideoStereoMode.TOP_BOTTOM -> StereoMode.UpDown
-    }
-    private fun displayFor(f: VideoFormat) = when {
-        f.projection == VideoProjection.FLAT -> PixelDisplayOptions(1920, 1080)
-        f.stereoMode == VideoStereoMode.TOP_BOTTOM || f.stereoMode == VideoStereoMode.LEFT_RIGHT ->
-            PixelDisplayOptions(4320, 4320)
-        else -> PixelDisplayOptions(4320, 2160)
-    }
-    private fun poseFor(f: VideoFormat) = when (f.projection) {
-        VideoProjection.FLAT -> Pose(Vector3(0f, FLAT_PANEL_HEIGHT_FROM_FLOOR, FLAT_PANEL_DISTANCE))
-        else -> Pose(Vector3(0f, 0f, 0f))
-    }
+
+    private fun poseFor360() = Pose(Vector3(0f, 0f, 0f))
 
     private fun suppressControllers() {
         videoPanelEntity?.let { e ->
+            e.dataModel.queryAll(intArrayOf(Controller.id), intArrayOf())?.forEach { id ->
+                Entity(e.dataModel, id).setComponents(Visible(false))
+            }
+        }
+        stereoPanelEntity?.let { e ->
             e.dataModel.queryAll(intArrayOf(Controller.id), intArrayOf())?.forEach { id ->
                 Entity(e.dataModel, id).setComponents(Visible(false))
             }
@@ -365,5 +463,6 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         const val EXTRA_PROJECTION = "video_projection"
         const val EXTRA_STEREO_MODE = "video_stereo_mode"
         const val EXTRA_SUBTITLES_ENABLED = "subtitles_enabled"
+        const val EXTRA_INTRO_VIDEO_FILE_NAME = "intro_video_file_name"
     }
 }

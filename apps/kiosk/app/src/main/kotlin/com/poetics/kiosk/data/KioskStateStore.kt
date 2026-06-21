@@ -32,6 +32,7 @@ class KioskStateStore(private val context: Context) {
     private val armedKey = booleanPreferencesKey(Constants.PREF_KIOSK_ARMED)
     private val videoKey = stringPreferencesKey(Constants.PREF_ARMED_VIDEO)
     private val subtitlesKey = booleanPreferencesKey(Constants.PREF_SUBTITLES_ENABLED)
+    private val introKey = booleanPreferencesKey(Constants.PREF_INTRO_ENABLED)
 
     /** Whether kiosk mode is currently armed. */
     val isArmed: Flow<Boolean> = context.store.data.map { prefs ->
@@ -46,6 +47,11 @@ class KioskStateStore(private val context: Context) {
     /** Whether subtitles are enabled for the kiosk playback. */
     val subtitlesEnabled: Flow<Boolean> = context.store.data.map { prefs ->
         prefs[subtitlesKey] ?: false
+    }
+
+    /** Whether intro video is enabled. */
+    val introEnabled: Flow<Boolean> = context.store.data.map { prefs ->
+        prefs[introKey] ?: false
     }
 
     /** Arm kiosk mode with a specific video file and subtitle preference. */
@@ -70,6 +76,13 @@ class KioskStateStore(private val context: Context) {
     suspend fun setSubtitlesEnabled(enabled: Boolean) {
         context.store.edit { prefs ->
             prefs[subtitlesKey] = enabled
+        }
+    }
+
+    /** Update intro preference without changing other state. */
+    suspend fun setIntroEnabled(enabled: Boolean) {
+        context.store.edit { prefs ->
+            prefs[introKey] = enabled
         }
     }
 

@@ -2,7 +2,9 @@ package com.poetics.kiosk.playback
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -69,8 +71,8 @@ class KioskPlaybackEngine(
      * @param enableSubtitles whether to attach sidecar subtitle files
      * @return true if playback started, false if the file was not found
      */
-    fun play(videoFileName: String, enableSubtitles: Boolean = false): Boolean {
-        Log.i(TAG, "play() videoFileName=$videoFileName subtitles=$enableSubtitles")
+    fun play(videoFileName: String, enableSubtitles: Boolean = false, enableIntro: Boolean = false): Boolean {
+        Log.i(TAG, "play() videoFileName=$videoFileName subtitles=$enableSubtitles intro=$enableIntro")
         subtitlesEnabled = enableSubtitles
 
         val videoFile = File(videoDir, videoFileName)
@@ -81,18 +83,22 @@ class KioskPlaybackEngine(
             return false
         }
 
-        // Detect video format
+        // Check if intro is enabled and the file exists
+        val introFile = if (enableIntro) {
+            val f = File(videoDir, Constants.INTRO_VIDEO_NAME)
+            if (f.exists()) f else null
+        } else null
+
+        // Detect video format (use main video format; intro plays in same mode)
         val format = VideoFormat.fromFile(videoFile)
         _currentVideoFormat.value = format
-        Log.i(TAG, "Detected format: $format (usesImmersive=${format.usesImmersive})")
+        Log.i(TAG, "Detected format: $format (usesImmersive=${format.usesImmersive}) intro=${introFile?.name}")
 
         if (format.usesImmersive) {
-            // Launch spatial activity for 360°/immersive video
-            return launchSpatialPlayback(videoFileName, format, enableSubtitles)
+            return launchSpatialPlayback(videoFileName, format, enableSubtitles, introFile?.name)
         }
 
-        // Flat video — use in-process ExoPlayer
-        return startFlatPlayback(videoFile, videoFileName, enableSubtitles)
+        return startFlatPlayback(videoFile, videoFileName, enableSubtitles, introFile)
     }
 
     /**
@@ -102,8 +108,9 @@ class KioskPlaybackEngine(
         videoFileName: String,
         format: VideoFormat,
         enableSubtitles: Boolean,
+        introFileName: String? = null,
     ): Boolean {
-        Log.i(TAG, "Launching spatial playback for $videoFileName")
+        Log.i(TAG, "Launching spatial playback for $videoFileName intro=$introFileName")
         stopInternal()
 
         val intent = Intent(appContext, KioskSpatialPlaybackActivity::class.java).apply {
@@ -111,6 +118,9 @@ class KioskPlaybackEngine(
             putExtra(KioskSpatialPlaybackActivity.EXTRA_PROJECTION, format.projection.name)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_STEREO_MODE, format.stereoMode.name)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_SUBTITLES_ENABLED, enableSubtitles)
+            if (introFileName != null) {
+                putExtra(KioskSpatialPlaybackActivity.EXTRA_INTRO_VIDEO_FILE_NAME, introFileName)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }
 
@@ -130,6 +140,7 @@ class KioskPlaybackEngine(
         videoFile: File,
         videoFileName: String,
         enableSubtitles: Boolean,
+        introFile: File? = null,
     ): Boolean {
         stopInternal()
 
@@ -138,10 +149,15 @@ class KioskPlaybackEngine(
             attachListener(it)
         }
 
-        val mediaItem = SubtitleResolver.buildMediaItem(videoFileName, enableSubtitles, videoDir)
+        // Build playlist: intro (if enabled/exists) → main video
+        val items = mutableListOf<MediaItem>()
+        if (introFile != null && introFile.exists()) {
+            items.add(MediaItem.fromUri(android.net.Uri.fromFile(introFile)))
+        }
+        items.add(SubtitleResolver.buildMediaItem(videoFileName, enableSubtitles, videoDir))
 
-        exo.repeatMode = Player.REPEAT_MODE_OFF
-        exo.setMediaItem(mediaItem, 0L)
+        exo.repeatMode = Player.REPEAT_MODE_ALL
+        exo.setMediaItems(items, if (introFile != null) 0 else 0, 0L)
         exo.playWhenReady = true
         exo.prepare()
 
@@ -251,8 +267,9 @@ class KioskPlaybackEngine(
                         }
                     }
                     Player.STATE_ENDED -> {
-                        Log.i(TAG, "Video ended naturally")
-                        _playbackState.value = PlaybackState.FINISHED
+                        Log.i(TAG, "Playback ended — looping from start")
+                        exo.seekTo(0L)
+                        exo.play()
                     }
                     Player.STATE_IDLE -> { /* transient */ }
                 }

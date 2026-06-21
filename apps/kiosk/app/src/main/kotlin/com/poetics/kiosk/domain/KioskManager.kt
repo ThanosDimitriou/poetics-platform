@@ -46,11 +46,13 @@ class KioskManager(
         stateStore.isArmed,
         stateStore.selectedVideo,
         stateStore.subtitlesEnabled,
-    ) { armed, video, subs ->
+        stateStore.introEnabled,
+    ) { armed, video, subs, intro ->
         KioskState(
             isArmed = armed,
             selectedVideo = video,
             subtitlesEnabled = subs,
+            introEnabled = intro,
         )
     }.stateIn(
         scope = scope,
@@ -59,12 +61,13 @@ class KioskManager(
     )
 
     /**
-     * Arm kiosk mode with the given video and subtitle preference.
+     * Arm kiosk mode with the given video and subtitle/intro preferences.
      * Persists to DataStore so it survives reboot.
      */
-    suspend fun arm(videoFileName: String, enableSubtitles: Boolean = false) {
-        Log.i(TAG, "Arming kiosk with video=$videoFileName subtitles=$enableSubtitles")
+    suspend fun arm(videoFileName: String, enableSubtitles: Boolean = false, enableIntro: Boolean = false) {
+        Log.i(TAG, "Arming kiosk with video=$videoFileName subtitles=$enableSubtitles intro=$enableIntro")
         stateStore.arm(videoFileName, enableSubtitles)
+        stateStore.setIntroEnabled(enableIntro)
     }
 
     /**
@@ -115,6 +118,13 @@ class KioskManager(
      */
     suspend fun setSubtitlesEnabled(enabled: Boolean) {
         stateStore.setSubtitlesEnabled(enabled)
+    }
+
+    /**
+     * Set intro video preference without changing arm/selection state.
+     */
+    suspend fun setIntroEnabled(enabled: Boolean) {
+        stateStore.setIntroEnabled(enabled)
     }
 
     /**

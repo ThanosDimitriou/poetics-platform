@@ -1,5 +1,6 @@
 package com.poetics.kiosk.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,12 +12,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.poetics.kiosk.R
 import com.poetics.kiosk.domain.KioskState
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.PlaybackState
@@ -143,79 +148,94 @@ fun KioskPlaybackScreen(
             }
 
             PlaybackState.IDLE -> {
-                // Idle — show kiosk state
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                // Idle — Poetics branding + atmospheric orbs
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "Poetics Kiosk",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = PoeticsColors.TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (kioskState.isArmed) "ARMED — ${kioskState.selectedVideo}"
-                        else "Disarmed — No video scheduled",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (kioskState.isArmed) PoeticsColors.Success
-                        else PoeticsColors.TextTertiary,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    if (kioskState.subtitlesEnabled) {
+                    Column(
+                        modifier = Modifier.padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.poetics_logo),
+                            contentDescription = "Poetics",
+                            modifier = Modifier.size(288.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Subtitles enabled",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Kiosk player",
+                            style = MaterialTheme.typography.titleMedium,
                             color = PoeticsColors.TextSecondary,
+                            fontWeight = FontWeight.Normal,
                         )
-                    }
-                    Spacer(modifier = Modifier.height(48.dp))
-                    ActionButton("Open Admin", onClick = onOpenAdmin)
+                        Spacer(modifier = Modifier.height(36.dp))
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Quit button (disarms and exits)
-                    if (!showQuitConfirm) {
-                        Text(
-                            text = "Quit Kiosk",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = PoeticsColors.Error,
+                        // Arm status badge
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { showQuitConfirm = true }
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                        )
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    if (kioskState.isArmed) PoeticsColors.CobaltGlow
+                                    else PoeticsColors.SurfaceVariant
+                                )
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
                             Text(
-                                text = "Quitting will DISARM kiosk and exit. Continue?",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PoeticsColors.Warning,
+                                text = if (kioskState.isArmed) "⚡ Armed — ${kioskState.selectedVideo}"
+                                else "Disarmed — No video scheduled",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (kioskState.isArmed) PoeticsColors.Cobalt
+                                else PoeticsColors.TextTertiary,
                                 textAlign = TextAlign.Center,
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        }
+                        Spacer(modifier = Modifier.height(48.dp))
+                        ActionButton("Open Admin", onClick = onOpenAdmin)
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Quit button (disarms and exits)
+                        if (!showQuitConfirm) {
+                            Text(
+                                text = "Quit Kiosk",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PoeticsColors.Error,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showQuitConfirm = true }
+                                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                            )
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "Cancel",
+                                    text = "Quitting will DISARM kiosk and exit. Continue?",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = PoeticsColors.TextSecondary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { showQuitConfirm = false }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    color = PoeticsColors.Warning,
+                                    textAlign = TextAlign.Center,
                                 )
-                                Text(
-                                    text = "Quit",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PoeticsColors.Error,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { onQuit() }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        text = "Cancel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PoeticsColors.TextSecondary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { showQuitConfirm = false }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    Text(
+                                        text = "Quit",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PoeticsColors.Error,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onQuit() }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }

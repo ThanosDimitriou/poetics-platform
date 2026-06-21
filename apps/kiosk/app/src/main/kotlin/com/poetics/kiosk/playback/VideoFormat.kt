@@ -78,6 +78,7 @@ data class VideoFormat(
             val base = fileName.substringBeforeLast('.').lowercase()
 
             val projection = when {
+                base == "intro" -> VideoProjection.EQUIRECT_360  // kiosk intro video
                 "_180" in base -> VideoProjection.EQUIRECT_180
                 "_360" in base -> VideoProjection.EQUIRECT_360
                 else -> VideoProjection.FLAT

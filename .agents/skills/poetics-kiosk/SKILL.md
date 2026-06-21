@@ -3,6 +3,7 @@ name: poetics-kiosk
 description: Poetics Kiosk — standalone offline Android APK for unattended video playback. Architecture, state model, lock-task policy, subtitle system, admin UI conventions, testing patterns, and rules for safe changes.
 metadata:
   origin: ECC
+  updated: 2026-06-21
 ---
 
 # Poetics Kiosk — Agent Guide
@@ -50,10 +51,11 @@ apps/kiosk/
         │   │   │   └── VideoFileProvider.kt        # File discovery from VIDEO_DIR
         │   │   └── ui/
         │   │       ├── theme/
-        │   │       │   └── PoeticsColors.kt     # Dark design tokens (from headset app)
+        │   │       │   ├── PoeticsColors.kt     # Dark design tokens (from headset app)
+        │   │       │   └── PoeticsOrbs.kt       # Atmospheric orb composable (unused)
         │   │       └── screens/
-        │   │           ├── AdminScreen.kt       # PIN-gated admin surface
-        │   │           └── KioskPlaybackScreen.kt  # Fullscreen player + states
+        │   │           ├── AdminScreen.kt       # Full-screen two-column admin (no PIN)
+        │   │           └── KioskPlaybackScreen.kt  # Fullscreen player + idle branding
         │   └── res/
         │       ├── values/strings.xml, themes.xml
         │       ├── drawable/ic_launcher_*.xml
@@ -78,8 +80,7 @@ apps/kiosk/
 │  ┌──────────────────────────────────────┐                   │
 │  │  isArmed: Boolean                    │ ◄── arm/disarm   │
 │  │  selectedVideo: String?             │ ◄── select video │
-│  │  subtitlesEnabled: Boolean          │ ◄── toggle       │
-│  └──────────────────────────────────────┘                   │
+│  │  subtitlesEnabled: Boolean          │ ◄── toggle       │    │  introEnabled: Boolean              │ ◄── toggle       ││  └──────────────────────────────────────┘                   │
 │           ↓ 3x Flow                                         │
 │  KioskManager.state (combine)                               │
 │           ↓ StateFlow<KioskState>                            │
@@ -87,15 +88,15 @@ apps/kiosk/
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- **KioskStateStore**: Uses Jetpack DataStore (Preferences). Survives reboot.
-- **KioskManager**: Combines three DataStore flows into a single `StateFlow<KioskState>` with `stateIn(WhileSubscribed(5000))`.
-- **KioskState**: Immutable data class with `canAutoPlay` computed property (true only when `isArmed && !selectedVideo.isNullOrBlank()`).
+- **KioskStateStore**: Uses Jetpack DataStore (Preferences). Survives reboot. 4 persistent keys.
+- **KioskManager**: Combines four DataStore flows into `StateFlow<KioskState>`.
+- **KioskState**: Immutable data class with `canAutoPlay`, `introEnabled`, `subtitlesEnabled` fields.
 
 ### Arm/disarm contract
 
 | Action | Effect |
 |--------|--------|
-| `arm(video, subtitles)` | Persists video + subtitle flag + armed=true |
+| `arm(video, subtitles, intro)` | Persists video + subtitles + intro flags + armed=true |
 | `disarm()` | Clears all three keys from DataStore |
 | `clearSelection()` | Removes video + subtitle keys, keeps armed state |
 | `setSubtitlesEnabled(bool)` | Toggles subtitle flag only |
@@ -107,7 +108,7 @@ The spatial (360°) playback scene locks the headset to the immersive experience
 
 - **Volume Up + Volume Down held simultaneously for 3 seconds** → disarms kiosk + exits spatial activity.
 - This works because hardware volume keys are routed through `dispatchKeyEvent()` even in spatial scenes.
-- On exit: `KioskStateStore.disarm()` writes to DataStore (across processes), then `startActivity(MainActivity)` with `FLAG_ACTIVITY_CLEAR_TOP | FLAG_ACTIVITY_SINGLE_TOP` brings the 2D admin panel to foreground.
+- On exit: `disarmAndFinish()` calls `finish()`. MainActivity detects `isSpatialPlaying` on resume and **disarms from the main process** (cross-process DataStore writes are unreliable).
 - Controller buttons (B, back, etc.) are **not** routable in `AppSystemActivity` — the spatial SDK consumes them before they reach Android key events.
 
 ## Kiosk Runtime Flow
@@ -115,13 +116,14 @@ The spatial (360°) playback scene locks the headset to the immersive experience
 | Event | Behavior |
 |-------|----------|
 | **Boot** | `BootReceiver` → wake screen → `MainActivity` with `EXTRA_AUTO_PLAY` → auto-play if armed |
-| **HMD wake** | Main activity: `onResume` → auto-play if armed. Spatial activity: `seekTo(0)` + resume (no process switch) |
-| **Flat video selected** | In-process ExoPlayer in `KioskPlaybackScreen` |
-| **360° video selected** | `KioskSpatialPlaybackActivity` launched in `:vr` process with correct projection + stereo mode |
-| **Video ends naturally** | Spatial: disarm + `startActivity(MainActivity)` → back to idle. Flat: `FINISHED` state in main process |
-| **Admin exit** | Hold Vol↑+Vol↓ 3s → disarm + exit to MainActivity. Long-press on idle screen → PIN gate → admin |
-| **Headset sleep** | Spatial: pause after 1.5s grace period. Flat: normal Android lifecycle pause |
-| **Headset wake** | Spatial: seek to 0 + resume. Flat: `onResume` → auto-play if armed |
+| **HMD wake** | Main: cleanup spatial if needed → auto-play. Spatial: re-attach surface + `seekTo(0, 0L)` |
+| **Flat video selected** | In-process ExoPlayer playlist `[intro?, main]` with `REPEAT_MODE_ALL` |
+| **360° video selected** | `KioskSpatialPlaybackActivity` in `:vr` with dual-panel + playlist |
+| **Video ends naturally** | Both flat and spatial: **loop to start**. Volume combo is only exit |
+| **Admin exit** | Vol↑+Vol↓ 3s → `finish()`. Main cleans up + disarms on resume |
+| **Headset sleep** | Spatial: marks `pausedByLifecycle`, keeps decoder primed |
+| **Headset wake** | Spatial: surface re-attach + `seekTo(0, 0L)`. Flat: auto-play if armed |
+| **Intro video** | Plays before armed video. Togglable. `intro.mp4` hidden from picker |
 | **Quit from main** | Disarm + `exitLockTask()` + `finishAndRemoveTask()` |
 | **Permissions** | `PermissionGate` composable prompts for `MANAGE_EXTERNAL_STORAGE` on first launch. Can also be granted via `adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow` |
 
@@ -161,7 +163,7 @@ echoes_of_the_deep.mp4  →  echoes_of_the_deep.srt    (default, language=en)
 
 In `KioskSpatialPlaybackActivity`, subtitles render via a `ViewPanelRegistration` with a `TextView`:
 
-- **Position**: Viewer-relative — `viewerSubtitlePose()` calculates position 5.8m in front of viewer, offset 7° down.
+- **Position**: Viewer-relative — `viewerSubtitlePose()` calculates position 5.8m in front of viewer, offset 10° down.
 - **Panel dimensions**: 34° × 7.4° angular (≈3.4m × 0.75m at 5.8m distance).
 - **Text style**: 17sp, sans-serif bold, white with black shadow (7px radius, 2px offset).
 - **Background**: Rounded `GradientDrawable` (20dp corner radius, 90 alpha black).
@@ -179,14 +181,11 @@ In `KioskSpatialPlaybackActivity`, subtitles render via a `ViewPanelRegistration
 - Position updated every second via `LaunchedEffect` in `KioskContent`.
 
 ### 360°/immersive video (spatial process)
-- `play()` detects format via `VideoFormat.fromFile(videoFile)`:
-  - `_360` in filename → 360° projection.
-  - Large square dimensions (≥3000×3000, aspect ~1:1) → TOP_BOTTOM stereo.
-  - 2:1 aspect (≥1800×900) → MONO.
-  - Everything else → FLAT.
-- If `usesImmersive` is true → launches `KioskSpatialPlaybackActivity` in `:vr` process with format extras.
-- Spatial activity uses `VideoSurfacePanelRegistration` with `Equirect360ShapeOptions`, `Equirect180ShapeOptions`, or `QuadShapeOptions` based on detected projection.
-- Stereo mode (`MONO`, `TOP_BOTTOM`, `LEFT_RIGHT`) mapped to Meta Spatial SDK `StereoMode`.
+- `play()` detects format via `VideoFormat.fromFile(videoFile)` — filename hints + dimension heuristics for TB/LR/MONO.
+- If `usesImmersive` → launches `KioskSpatialPlaybackActivity` in `:vr` process with format extras + optional intro file name.
+- **Dual-panel**: Two `VideoSurfacePanelRegistration` entries (MONO 1001: 4320×2160, STEREO 1002: 4320×4320). Panel visibility + surface attachment switch on `onMediaItemTransition`.
+- Playlist `[intro.mp4, main.mp4]` pre-buffered via `setMediaItems()`. Loops via `seekToDefaultPosition(0)` on `STATE_ENDED`.
+- See `apps/kiosk/current-state.md` for known issues with wake delay and transition flash.
 
 ### State
 - `playbackState`, `positionSeconds`, `durationSeconds`, `currentVideoFileName`, `errorMessage` — exposed as StateFlows.
@@ -203,22 +202,28 @@ In `KioskSpatialPlaybackActivity`, subtitles render via a `ViewPanelRegistration
 
 ### Admin Screen (`AdminScreen.kt`)
 
-- PIN-gated (default `0000`, from `Constants.ADMIN_DEFAULT_PIN`).
-- Dark theme using `PoeticsColors` tokens (same as headset app, no coupling).
-- Sections: Kiosk State, Video Selection, Subtitles Toggle, Actions, Playback State, Device Info.
-- Video list shows available files from `VideoFileProvider.listVideos()`.
-- "CC" label next to videos that have matching sidecar subtitles.
-- Actions: Arm, Disarm & Stop, Clear Selection, Preview Video.
+- **Full-screen** (not modal), no PIN gate.
+- Two-column layout: left = video list (with 360°/flat format badges), right = Preferences card (Subtitles + Intro toggles) + Actions card.
+- Status card: armed/disarmed indicator dot, video name, subtitle/intro indicators.
+- Format badges: `360°` or `flat` pill per video row.
+- Arm + Preview buttons side-by-side. Arm button has cobalt glow shadow when enabled.
 
 ### Playback Screen (`KioskPlaybackScreen.kt`)
 
-- Four visual states: `IDLE` (kiosk info), `PLAYING/LOADING/PAUSED` (fullscreen PlayerView), `FINISHED` (ended message), `ERROR` (error message).
+- Four visual states: `IDLE` (Poetics logo 288dp + "Kiosk player" + status badge), `PLAYING/LOADING/PAUSED` (fullscreen PlayerView), `FINISHED`, `ERROR`.
 - Hint overlay auto-fades after 5 seconds.
 - Quit button with confirmation dialog.
 
 ### Color system
 
 Token values are identical to the headset app (`com.poetics.player.ui.theme.PoeticsColors`), copied as a standalone file. See the skill `poetics-dashboard-ui-system` for Poetics UI conventions beyond colors.
+
+## Known Issues
+
+See `apps/kiosk/current-state.md` for full details. Summary:
+1. **Wake-up delay**: 2-3 seconds of intro lost after HMD sleep (VR compositor re-initialization)
+2. **Transition flash**: Brief frame of main video flashes during intro→main switch (ExoPlayer prefetch + panel swap timing)
+3. **Dual-panel complexity**: Panel visibility toggling + surface switching creates subtle timing issues
 
 ## Testing Patterns
 
@@ -308,6 +313,7 @@ The APK is standalone — no server, no Supabase project, no pairing flow requir
 | Data | `KioskStateStore.kt` | DataStore-backed persistent state |
 | Domain | `KioskManager.kt`, `KioskState.kt`, `KioskDeviceAdminUtil.kt` | Arm/disarm, lock-task, state model |
 | Playback | `KioskPlaybackEngine.kt`, `KioskSpatialPlaybackActivity.kt`, `VideoFormat.kt`, `PlaybackState.kt`, `SubtitleResolver.kt`, `VideoFileProvider.kt` | Flat + 360 playback, format classifier, subtitles, file discovery |
-| UI | `AdminScreen.kt`, `KioskPlaybackScreen.kt`, `PoeticsColors.kt` | Admin surface, player screen, tokens |
-| Resources | `AndroidManifest.xml`, `themes.xml`, `strings.xml`, `ic_launcher_*.xml`, `device_admin_policies.xml` | Manifest (with horizonos-sdk, VR activity), theme, strings, icons |
+| UI | `AdminScreen.kt`, `KioskPlaybackScreen.kt`, `PoeticsColors.kt`, `PoeticsOrbs.kt` | Admin panel, player screen, tokens, atmospheric orbs |
+| Resources | `AndroidManifest.xml`, `themes.xml`, `strings.xml`, `ic_launcher_*.xml`, `device_admin_policies.xml` | Manifest (horizonos-sdk, VR activity, dual-process), theme, strings, icons |
+| Docs | `current-state.md` | Architecture snapshot, unresolved issues, file inventory |
 | Tests (37) | `VideoFileProviderTest.kt` (10), `SubtitleResolverTest.kt` (13), `KioskStateTest.kt` (7), `KioskManagerTest.kt` (7) | File discovery, subtitles, state, manager |

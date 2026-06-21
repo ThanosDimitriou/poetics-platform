@@ -2,6 +2,7 @@ package com.poetics.kiosk
 
 import android.Manifest
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -283,8 +284,10 @@ private fun KioskContent(
             val started = playbackEngine.play(
                 videoFileName = kioskState.selectedVideo!!,
                 enableSubtitles = kioskState.subtitlesEnabled,
+                enableIntro = kioskState.introEnabled,
             )
             if (started) {
+                setVolume70(activity)
                 kioskManager.enterLockTask(activity)
             }
         }
@@ -356,4 +359,13 @@ private fun KioskTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+}
+
+/** Set media volume to 70% (scaled to system max). */
+private fun setVolume70(activity: ComponentActivity) {
+    val audioManager = activity.getSystemService(AudioManager::class.java) ?: return
+    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val target = (max * 0.7f).toInt().coerceIn(0, max)
+    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    Log.i("KioskContent", "Volume set to $target / $max (70%)")
 }
