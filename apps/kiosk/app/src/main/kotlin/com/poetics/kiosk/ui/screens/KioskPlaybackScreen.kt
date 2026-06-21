@@ -148,29 +148,24 @@ fun KioskPlaybackScreen(
             }
 
             PlaybackState.IDLE -> {
-                // Idle — Poetics branding + atmospheric orbs
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
+                // Idle — Poetics Kiosk branding
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Kiosk logo in top-left corner
+                    Image(
+                        painter = painterResource(id = R.drawable.poetics_kiosk_logo),
+                        contentDescription = "Poetics Kiosk",
+                        modifier = Modifier
+                            .padding(start = 32.dp, top = 32.dp)
+                            .height(32.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    // Centered content
                     Column(
-                        modifier = Modifier.padding(32.dp),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.poetics_logo),
-                            contentDescription = "Poetics",
-                            modifier = Modifier.size(288.dp),
-                            contentScale = ContentScale.Fit,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "Kiosk player",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = PoeticsColors.TextSecondary,
-                            fontWeight = FontWeight.Normal,
-                        )
-                        Spacer(modifier = Modifier.height(36.dp))
 
                         // Arm status badge
                         Box(

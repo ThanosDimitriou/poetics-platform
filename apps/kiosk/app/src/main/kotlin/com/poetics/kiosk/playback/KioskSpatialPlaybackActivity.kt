@@ -118,13 +118,40 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     override fun onResume() {
         super.onResume()
         handler.removeCallbacks(lifecyclePauseRunnable)
-        if (pausedByLifecycle && exoPlayer != null) {
-            Log.i(TAG, "Headset woke — playlist pre-buffered, seeking to start")
-            pausedByLifecycle = false
-            val p = exoPlayer!!
+        if (!pausedByLifecycle || exoPlayer == null) return
+        pausedByLifecycle = false
+
+        val p = exoPlayer!!
+        val introFileName = intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
+        val introFile = introFileName?.let { File(Constants.VIDEO_DIR, it).takeIf { f -> f.exists() } }
+
+        if (introFile != null) {
+            // On wake, restart the full experience from the intro.
+            // We cannot just seekTo(0) because after the intro→main manual transition
+            // the player holds the main video item, not the intro.
+            Log.i(TAG, "Headset woke — restarting from intro")
+            val introFmt = introFormat ?: VideoFormat(VideoProjection.EQUIRECT_360, VideoStereoMode.MONO)
+            val targetPanel = panelIdFor(introFmt)
+            introPlayed = false      // pendingMainItem is still set from onSurfaceReady
+            p.stop()
+            p.clearMediaItems()
+            // Prepare the intro and seek to 0 BEFORE switching panels,
+            // so the panel surface is only attached once the player is
+            // already positioned at the start of the intro.
+            p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(introFile)))
+            p.prepare()
+            p.seekTo(0L)
+            activePanelId = targetPanel
+            showPanel(targetPanel)
+            val surface = if (targetPanel == VIDEO_PANEL_ID_MONO) monoSurface else stereoScreen
+            surface?.let { currentSurface = it; p.setVideoSurface(it) }
+            p.playWhenReady = true
+        } else {
+            // No intro configured — seek to start of main video
+            Log.i(TAG, "Headset woke — seeking to start of main")
             currentSurface?.let { p.setVideoSurface(it) }
-            // Full playlist is already loaded — seek is instant, no rebuffering
-            p.seekTo(0, 0L)
+            p.seekTo(0L)
+            if (!p.isPlaying) p.play()
         }
     }
 
@@ -231,7 +258,12 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     // ── Playback ───────────────────────────────────────────
 
-    private var playlistSize: Int = 1
+    // Single-item manual transition: intro loads alone; main is queued in pendingMainItem
+    // and loaded only after intro STATE_ENDED fires. This prevents ExoPlayer's look-ahead
+    // prefetch from decoding the main video's first keyframe while the intro is playing,
+    // which was the root cause of the frame flash (issue B) regardless of video format.
+    private var introPlayed: Boolean = true
+    private var pendingMainItem: MediaItem? = null
     private var introFormat: VideoFormat? = null
     private var mainFormat: VideoFormat = VideoFormat.FLAT_2D
 
@@ -250,66 +282,76 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         // Detect formats
         mainFormat = mainFormatFromIntent()
         introFormat = null
-        if (introFileName != null) {
-            val introFile = File(Constants.VIDEO_DIR, introFileName)
-            if (introFile.exists()) {
-                introFormat = VideoFormat.fromFile(introFile)
-            }
-        }
+        val introFile = introFileName?.let { File(Constants.VIDEO_DIR, it).takeIf { f -> f.exists() } }
+        introFile?.let { introFormat = VideoFormat.fromFile(it) }
 
-        // Build playlist: intro (if present) → main video
-        val items = mutableListOf<MediaItem>()
-        if (introFileName != null) {
-            val introFile = File(Constants.VIDEO_DIR, introFileName)
-            if (introFile.exists()) {
-                items.add(MediaItem.fromUri(android.net.Uri.fromFile(introFile)))
-            }
-        }
-        val mainItem = if (subtitlesEnabled)
+        // Build main media item
+        val mainMediaItem = if (subtitlesEnabled)
             SubtitleResolver.buildMediaItem(videoFileName, true, videoFile.parentFile ?: File(Constants.VIDEO_DIR))
         else MediaItem.fromUri(android.net.Uri.fromFile(videoFile))
-        items.add(mainItem)
-        playlistSize = items.size
 
-        // Start on the surface matching the first item (intro if present, else main)
-        val firstFormat = if (introFormat?.usesImmersive == true) introFormat!! else mainFormat
+        // Determine first format and panel
+        val hasIntro = introFile != null
+        val firstFormat = if (hasIntro && introFormat?.usesImmersive == true) introFormat!! else mainFormat
         activePanelId = panelIdFor(firstFormat)
         showPanel(activePanelId)
         val surface = if (activePanelId == VIDEO_PANEL_ID_MONO) mono else stereo
         currentSurface = surface
 
-        Log.i(TAG, "Playback starting — intro=$introFileName introFmt=$introFormat mainFmt=$mainFormat panel=$activePanelId size=$playlistSize")
+        // Queue main for manual transition — prevents prefetch flash on any format
+        if (hasIntro) {
+            pendingMainItem = mainMediaItem
+            introPlayed = false
+        } else {
+            pendingMainItem = null
+            introPlayed = true
+        }
+
+        val firstMediaItem = if (hasIntro)
+            MediaItem.fromUri(android.net.Uri.fromFile(introFile))
+        else mainMediaItem
+
+        Log.i(TAG, "Playback starting — intro=${introFile?.name} introFmt=$introFormat mainFmt=$mainFormat panel=$activePanelId")
 
         val p = ExoPlayer.Builder(this).build().also { player ->
             exoPlayer = player
             player.addListener(object : Player.Listener {
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    val idx = player.currentMediaItemIndex
-                    val targetPanelId = panelIdFor(formatForIndex(idx))
-                    if (targetPanelId != activePanelId) {
-                        Log.i(TAG, "Panel switch: ${activePanelId}→${targetPanelId} for idx=$idx")
-                        player.playWhenReady = false
-                        activePanelId = targetPanelId
-                        showPanel(targetPanelId)
-                        val newSurface = if (targetPanelId == VIDEO_PANEL_ID_MONO) monoSurface!! else stereoScreen!!
-                        currentSurface = newSurface
-                        player.setVideoSurface(newSurface)
-                        player.playWhenReady = true
-                    }
-                }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_ENDED) {
-                        val firstPanelId = panelIdFor(formatForIndex(0))
-                        if (firstPanelId != activePanelId) {
-                            player.playWhenReady = false
-                            activePanelId = firstPanelId
-                            showPanel(firstPanelId)
-                            val s = if (firstPanelId == VIDEO_PANEL_ID_MONO) monoSurface!! else stereoScreen!!
-                            currentSurface = s
-                            player.setVideoSurface(s)
+                        if (!introPlayed) {
+                            // Intro ended — stop decoder to flush prefetch buffer, then
+                            // load main from position 0. No flash regardless of format.
+                            introPlayed = true
+                            val pending = pendingMainItem
+                            if (pending == null) {
+                                player.seekTo(0L); player.playWhenReady = true; return
+                            }
+                            player.stop()
+                            player.clearMediaItems()
+                            // Prepare the main item and seek to 0 BEFORE switching
+                            // panels. This way the new panel's surface is only
+                            // attached once the player is already positioned at 0,
+                            // preventing any uninitialized-surface flash.
+                            player.setMediaItem(pending)
+                            player.prepare()
+                            player.seekTo(0L)
+
+                            val targetPanelId = panelIdFor(mainFormat)
+                            if (targetPanelId != activePanelId) {
+                                Log.i(TAG, "Panel switch: ${activePanelId}→${targetPanelId} (intro→main)")
+                                activePanelId = targetPanelId
+                                showPanel(targetPanelId)
+                                val newSurface = if (targetPanelId == VIDEO_PANEL_ID_MONO) monoSurface!! else stereoScreen!!
+                                currentSurface = newSurface
+                                player.setVideoSurface(newSurface)
+                            }
+
+                            player.playWhenReady = true
+                        } else {
+                            // Main ended — loop main only (intro not replayed)
+                            player.seekTo(0L)
+                            player.playWhenReady = true
                         }
-                        player.seekToDefaultPosition(0)
-                        player.playWhenReady = true
                     }
                 }
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -322,14 +364,10 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         }
 
         p.setVideoSurface(surface)
-        p.setMediaItems(items, 0, 0L)
+        p.setMediaItem(firstMediaItem, 0L)
         p.playWhenReady = true
         p.prepare()
-        Log.i(TAG, "Playback started — playlist pre-buffered, size=$playlistSize")
-    }
-
-    private fun formatForIndex(index: Int): VideoFormat {
-        return if (index == 0 && introFormat?.usesImmersive == true) introFormat!! else mainFormat
+        Log.i(TAG, "ExoPlayer prepared — single-item load, manual intro→main transition")
     }
 
     private fun panelIdFor(f: VideoFormat): Int = when (f.stereoMode) {

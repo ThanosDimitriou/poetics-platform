@@ -1,5 +1,6 @@
 package com.poetics.kiosk.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,11 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.R
 import com.poetics.kiosk.domain.KioskManager
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.SubtitleResolver
@@ -60,11 +64,11 @@ fun AdminScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Poetics Kiosk",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = PoeticsColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                Image(
+                    painter = painterResource(id = R.drawable.poetics_kiosk_logo),
+                    contentDescription = "Poetics Kiosk",
+                    modifier = Modifier.height(36.dp),
+                    contentScale = ContentScale.Fit,
                 )
                 TextButton(onClick = onDismiss) {
                     Text("Close", color = PoeticsColors.Cobalt, fontSize = 16.sp, fontWeight = FontWeight.Medium)

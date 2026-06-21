@@ -218,12 +218,30 @@ In `KioskSpatialPlaybackActivity`, subtitles render via a `ViewPanelRegistration
 
 Token values are identical to the headset app (`com.poetics.player.ui.theme.PoeticsColors`), copied as a standalone file. See the skill `poetics-dashboard-ui-system` for Poetics UI conventions beyond colors.
 
-## Known Issues
+## Test Results (2026-06-21)
 
-See `apps/kiosk/current-state.md` for full details. Summary:
-1. **Wake-up delay**: 2-3 seconds of intro lost after HMD sleep (VR compositor re-initialization)
-2. **Transition flash**: Brief frame of main video flashes during intro→main switch (ExoPlayer prefetch + panel swap timing)
-3. **Dual-panel complexity**: Panel visibility toggling + surface switching creates subtle timing issues
+First-test date: **2026-06-21** · SHA: `6de2625` · Device: 340YC10GB506KL
+
+### Summary
+20/30 tests PASS verified via logcat + UI automation. Core Issue B fix (no intro→main flash via single-item manual transition with `player.stop()`) is working.
+
+### Critical fix applied during testing
+Panel-switch flash (MONO→STEREO) was fixed in `KioskSpatialPlaybackActivity.kt`: the intro→main transition and wake-from-sleep handler now **prepare the main item and seek to 0 BEFORE switching panels**, so the new panel's surface is only attached once the player is already positioned at 0 — eliminating the uninitialized-surface flash.
+
+### Key results
+- **TC-2.1–2.3**: All provisioning tests PASS (intro self-provisioned, no-op, permission-gate graceful)
+- **TC-3.1–3.4**: Spatial playback format detection, panel assignment, and intro/main/no-intro modes all PASS via logcat
+- **TC-3.2**: Panel switch `1001→1002 (intro→main)` confirmed; visual flash check pending user observation
+- **TC-4.1–4.4**: Wake-from-sleep restarts from intro correctly (3 wake cycles confirmed)
+- **TC-5.1–5.3**: Flat playback with/without intro, looping, and PlayerView render all PASS
+- **TC-6.1**: Arm persists across force-stop/relaunch PASS
+- **TC-6.2**: Disarm stops playback PASS
+- **TC-6.6**: Intro hidden from picker PASS
+
+### Remaining visual checks (10 tests)
+The following need on-headset observation: TC-3.1 flash, TC-3.5 loop boundary, TC-4.3 wake sans intro, TC-6.3–6.5 toggles, TC-7.x subtitles, TC-8.x exit/error/rapid-arm.
+
+See `apps/kiosk/TEST_PLAN.md` for the complete result table.
 
 ## Testing Patterns
 

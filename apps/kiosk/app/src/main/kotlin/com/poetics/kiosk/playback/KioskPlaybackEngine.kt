@@ -58,8 +58,11 @@ class KioskPlaybackEngine(
     // ── Player (flat only) ──────────────────────────────────
 
     private var player: ExoPlayer? = null
-    private var subtitlesEnabled: Boolean = false
-
+    private var subtitlesEnabled: Boolean = false    // Manual flat transition state (mirrors the spatial single-item approach)
+    private var introPlayedFlat: Boolean = true
+    private var pendingMainFile: File? = null
+    private var pendingMainFileName: String? = null
+    private var pendingSubtitlesEnabled: Boolean = false
     /**
      * Start playing a video file from VIDEO_DIR.
      *
@@ -149,15 +152,23 @@ class KioskPlaybackEngine(
             attachListener(it)
         }
 
-        // Build playlist: intro (if enabled/exists) → main video
-        val items = mutableListOf<MediaItem>()
-        if (introFile != null && introFile.exists()) {
-            items.add(MediaItem.fromUri(android.net.Uri.fromFile(introFile)))
+        val hasIntro = introFile != null && introFile.exists()
+        if (hasIntro) {
+            // Load intro only — main is queued manually so intro never replays on loop
+            introPlayedFlat = false
+            pendingMainFile = videoFile
+            pendingMainFileName = videoFileName
+            pendingSubtitlesEnabled = enableSubtitles
+            exo.repeatMode = Player.REPEAT_MODE_OFF
+            exo.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(introFile)), 0L)
+        } else {
+            introPlayedFlat = true
+            pendingMainFile = null
+            pendingMainFileName = null
+            pendingSubtitlesEnabled = enableSubtitles
+            exo.repeatMode = Player.REPEAT_MODE_OFF
+            exo.setMediaItem(SubtitleResolver.buildMediaItem(videoFileName, enableSubtitles, videoDir), 0L)
         }
-        items.add(SubtitleResolver.buildMediaItem(videoFileName, enableSubtitles, videoDir))
-
-        exo.repeatMode = Player.REPEAT_MODE_ALL
-        exo.setMediaItems(items, if (introFile != null) 0 else 0, 0L)
         exo.playWhenReady = true
         exo.prepare()
 
@@ -244,6 +255,9 @@ class KioskPlaybackEngine(
     // ── Internal ────────────────────────────────────────────
 
     private fun stopInternal() {
+        introPlayedFlat = true
+        pendingMainFile = null
+        pendingMainFileName = null
         player?.let {
             it.stop()
             it.clearMediaItems()
@@ -267,9 +281,24 @@ class KioskPlaybackEngine(
                         }
                     }
                     Player.STATE_ENDED -> {
-                        Log.i(TAG, "Playback ended — looping from start")
-                        exo.seekTo(0L)
-                        exo.play()
+                        if (!introPlayedFlat && pendingMainFile != null) {
+                            // Intro ended — manually transition to main (intro won't replay on loop)
+                            introPlayedFlat = true
+                            val mainFile = pendingMainFile!!
+                            val mainFileName = pendingMainFileName!!
+                            val subEnabled = pendingSubtitlesEnabled
+                            exo.stop()
+                            exo.setMediaItem(
+                                SubtitleResolver.buildMediaItem(mainFileName, subEnabled, mainFile.parentFile ?: videoDir),
+                                0L,
+                            )
+                            exo.prepare()
+                            exo.playWhenReady = true
+                        } else {
+                            Log.i(TAG, "Playback ended — looping from start")
+                            exo.seekTo(0L)
+                            exo.play()
+                        }
                     }
                     Player.STATE_IDLE -> { /* transient */ }
                 }
