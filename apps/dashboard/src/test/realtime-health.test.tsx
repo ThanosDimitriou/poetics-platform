@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import '@/test/mocks/supabase';
 import { RealtimeHealthIndicator } from '@/components/RealtimeHealthIndicator';
 
 describe('RealtimeHealthIndicator', () => {
