@@ -84,6 +84,9 @@
   .callout strong { color: var(--text); }
   .callout.warn { border-left-color: var(--warning); background: hsla(38 92% 60% / 0.08); }
   .callout.err { border-left-color: var(--error); background: hsla(0 70% 55% / 0.08); }
+  .callout.exit { border-left-color: var(--error); border-width: 3px; background: hsla(0 70% 55% / 0.05); padding: 18px 24px; font-size: 11pt; }
+  .callout.exit strong { color: var(--error); font-size: 13pt; display: block; margin-bottom: 8px; }
+  .callout.exit em { color: var(--text); font-weight: 500; }
   .trouble { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; margin: 14px 0; }
   .trouble .sym { font-weight: 500; color: var(--text); font-size: 11pt; margin-bottom: 6px; }
   .trouble .sym::before { content: ''; display: inline-block; width: 8px; height: 8px; background: var(--warning); border-radius: 50%; margin-right: 10px; }
@@ -106,10 +109,17 @@
   .toc li a:hover { color: var(--cobalt); }
   .toc li .num { color: var(--text-tertiary); font-size: 9pt; font-weight: 500; }
   @media print {
+    @page { size: A4; margin: 0; }
     body { font-size: 10pt; }
-    .page { page-break-after: always; padding: 48px 44px; }
+    .cover { height: 100vh; page-break-after: always; }
+    .page { max-width: 100%; padding: 56px 64px; page-break-after: always; page-break-inside: avoid; }
     .page:last-child { page-break-after: auto; }
-    .cover { page-break-after: always; }
+    .trouble { page-break-inside: avoid; }
+    .quick-card { page-break-inside: avoid; }
+    .callout { page-break-inside: avoid; }
+    .card-grid { page-break-inside: avoid; }
+    table { page-break-inside: avoid; }
+    .cmd { page-break-inside: avoid; }
   }
 </style>
 </head>
@@ -117,7 +127,7 @@
 
 <section class="cover">
   <img class="logo"
-       src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAApYAAAA2CAYAAAAKsxm2AAAACXBIWXMAABYlAAAWJQFJUiTwAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAOdEVYdFNvZnR3YXJlAEZpZ21hnrGWYwAAGS1JREFUeAHtne113Dazx/+6536PnwoeuILYFYSuIHIFoSqIU4GpCmxXoE0FVioQXYGUCpa3AjsVzOUIYHa9XoIYEABB"
+       src="data:image/png;base64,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"
        alt="Poetics Kiosk" />
   <h1>Operator Manual</h1>
   <p class="subtitle">Offline VR video playback for Meta Quest headsets</p>
@@ -133,7 +143,7 @@
     <li><a href="#videos">Video requirements</a><span class="num">6</span></li>
     <li><a href="#operations">Day-to-day operations</a><span class="num">7</span></li>
     <li><a href="#trouble">Troubleshooting</a><span class="num">8</span></li>
-    <li><a href="#deploy">Deployment notes</a><span class="num">10</span></li>
+    <li><a href="#deploy">Deployment notes</a><span class="num">9</span></li>
   </ol>
 </section>
 
@@ -159,6 +169,10 @@
     <tr><td>Video files</td><td>.mp4, .mkv, or .webm — see Section 4</td></tr>
     <tr><td>Storage</td><td>USB-C transfer or wireless file manager</td></tr>
   </table>
+  <div class="callout exit">
+    <strong>⚠ How to exit 360° playback</strong>
+    When immersive video is playing, the controller and back button <em>do not work</em>. Hold <strong>Volume Up + Volume Down</strong> together for 3 seconds to exit and return to the idle screen.
+  </div>
   <div class="callout">
     <strong>Once armed, the kiosk remembers.</strong> Settings persist across restarts. Set it up once and leave it unattended.
   </div>
@@ -188,7 +202,7 @@ adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow</div>
     <li><strong>ADB push:</strong> <div class="cmd">adb push your_video.mp4 /sdcard/PoeticsVideos/</div></li>
   </ul>
   <p class="overline">Intro video (optional)</p>
-  <p>Place a file named <code>intro.mp4</code> in the PoeticsVideos folder. It must be a MONO 360° video. The toggle in admin controls whether it plays. The intro is hidden from the Experiences list — a checkmark confirms it's present.</p>
+  <p>Place a file named <code>intro.mp4</code> in the PoeticsVideos folder. It must be a <strong>360° video</strong> (MONO or STEREO) — flat 2D videos will not render correctly as an intro. The toggle in admin controls whether it plays. The intro is hidden from the Experiences list — a checkmark confirms it's present.</p>
   <p class="overline">Subtitles (optional)</p>
   <p>Place an <code>.srt</code> or <code>.vtt</code> file with the <em>same name</em> as your video:</p>
   <div class="cmd">Feather_360.mp4
@@ -203,7 +217,7 @@ Feather_360.srt   <span class="c">← automatically detected</span></div>
     <tr><th>From</th><th>How</th></tr>
     <tr><td>Idle screen</td><td>Tap <strong>"Open Admin"</strong></td></tr>
     <tr><td>Flat playback</td><td><strong>Long-press</strong> anywhere on screen (3 seconds)</td></tr>
-    <tr><td>360° playback</td><td>Hold <strong>Volume Up + Down</strong> for 3 seconds → idle → tap Open Admin</td></tr>
+    <tr><td>360° playback</td><td>Hold <strong>Volume Up + Down</strong> for 3 seconds to exit playback → returns to idle screen → tap <strong>Open Admin</strong></td></tr>
   </table>
   <p class="overline">Layout</p>
   <p>Two-column design: <strong>Left</strong> — Experiences list with format badges; <strong>Right</strong> — Preferences (toggles) + Actions (buttons). A status card at the top shows the current armed state.</p>
@@ -246,6 +260,9 @@ Feather_360.srt   <span class="c">← automatically detected</span></div>
   <p class="overline">File types</p>
   <p><strong>Video:</strong> .mp4, .mkv, .webm &nbsp;·&nbsp; <strong>Subtitles:</strong> .srt, .vtt<br>
   <strong>Location:</strong> <code>/sdcard/PoeticsVideos/</code></p>
+  <div class="callout">
+    <strong>The filename <code>intro.mp4</code> is reserved.</strong> It is hidden from the Experiences list and controlled by the Intro Video toggle in admin. It must be a 360° video (MONO or STEREO) and placed in the same folder.
+  </div>
 </section>
 
 <section class="page" id="operations">
@@ -263,14 +280,21 @@ Feather_360.srt   <span class="c">← automatically detected</span></div>
     <li>The screen stays on during playback.</li>
     <li>After sleep/wake, the experience restarts from the intro (if enabled).</li>
   </ul>
+
+  <div class="callout exit">
+    <strong>⚠ Exiting 360° playback</strong>
+    Hold <strong>Volume Up + Volume Down</strong> together for 3 seconds. The controller back button and gestures <em>do not work</em> during immersive video. This is the only way to exit.
+  </div>
   <p class="overline">Switching videos</p>
   <ol class="steps">
+    <li><strong>If 360° is playing:</strong> Volume-combo exit first (Vol Up + Down for 3s), then tap Open Admin on the idle screen.</li>
     <li>Open Admin → <strong>Disarm &amp; Stop</strong></li>
     <li>Select a different video from Experiences.</li>
     <li>Adjust toggles → <strong>Arm Kiosk</strong></li>
   </ol>
   <p class="overline">Ending the day</p>
   <ol class="steps">
+    <li><strong>If 360° is playing:</strong> Volume-combo exit first (hold Vol Up + Down for 3s).</li>
     <li>Open Admin → <strong>Disarm &amp; Stop</strong></li>
     <li>On idle screen, tap <strong>Quit Kiosk</strong> and confirm.</li>
     <li>Power off normally.</li>
