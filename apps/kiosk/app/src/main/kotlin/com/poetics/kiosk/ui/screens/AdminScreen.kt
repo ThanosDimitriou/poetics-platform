@@ -67,7 +67,7 @@ fun AdminScreen(
                 Image(
                     painter = painterResource(id = R.drawable.poetics_kiosk_logo),
                     contentDescription = "Poetics Kiosk",
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier.height(22.dp),
                     contentScale = ContentScale.Fit,
                 )
                 TextButton(onClick = onDismiss) {

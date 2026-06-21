@@ -19,10 +19,20 @@ android {
         manifestPlaceholders["appLabel"] = "Poetics Kiosk"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs["release"]
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -30,7 +40,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            manifestPlaceholders["appLabel"] = "Poetics Kiosk Debug"
+            manifestPlaceholders["appLabel"] = "Poetics Kiosk"
             versionNameSuffix = "-debug"
         }
     }

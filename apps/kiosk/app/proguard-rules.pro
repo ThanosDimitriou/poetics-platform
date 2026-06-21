@@ -21,3 +21,8 @@
 -dontwarn com.meta.spatial.**
 -dontwarn horizonos.**
 -keep class com.meta.spatial.** { *; }
+
+# OkHttp / R8
+-dontwarn org.openjsse.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
