@@ -25,7 +25,7 @@
     color: hsl(var(--foreground));
     font-weight: 300;
     line-height: 1.5;
-    font-size: 8.5pt;
+    font-size: 9pt;
     width: 210mm; min-height: 297mm; margin: 0 auto;
     padding: 11mm 15mm 10mm 15mm;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
@@ -38,100 +38,102 @@
   }
   .header img.logo { width: 170px; height: auto; }
   .header-right {
-    text-align: right; font-size: 6pt; color: hsl(var(--foreground) / 0.28);
+    text-align: right; font-size: 8pt; color: hsl(var(--foreground) / 0.28);
     letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.7;
   }
 
   .section-label {
-    font-size: 7pt; font-weight: 500; letter-spacing: 0.18em;
+    font-size: 7.5pt; font-weight: 500; letter-spacing: 0.18em;
     text-transform: uppercase; color: hsl(var(--foreground) / 0.28);
-    margin-bottom: 4mm; display: flex; align-items: center; gap: 8px;
+    margin-bottom: 2.5mm; display: flex; align-items: center; gap: 8px;
   }
   .section-label::after {
     content: ''; flex: 1; height: 1px;
     background: hsl(var(--border) / 0.11);
   }
 
-  .grid { display: grid; gap: 4mm; }
+  .grid { display: grid; gap: 5mm; }
   .cols-2 { grid-template-columns: 1fr 1fr; }
+  .cols-3 { grid-template-columns: 1fr 1fr 1fr; }
 
   .card {
     background: hsl(var(--card));
     border: 1px solid hsl(var(--border) / 0.07);
-    border-radius: var(--radius); padding: 4mm 4.5mm;
+    border-radius: var(--radius); padding: 4mm 5mm;
     display: flex; flex-direction: column;
   }
   .card h4 {
-    font-size: 6pt; font-weight: 500; letter-spacing: 0.12em;
+    font-size: 7.5pt; font-weight: 500; letter-spacing: 0.1em;
     text-transform: uppercase; color: hsl(var(--foreground) / 0.28);
     margin-bottom: 3mm;
   }
 
-  .card-steps { display: flex; flex-direction: column; gap: 2.5mm; flex: 1; }
-  .card-step { display: flex; align-items: flex-start; gap: 2.5mm; }
+  .card-steps { display: flex; flex-direction: column; gap: 3mm; flex: 1; }
+  .card-step { display: flex; align-items: flex-start; gap: 3mm; }
   .step-num {
     flex-shrink: 0;
-    width: 19px; height: 19px; line-height: 19px; text-align: center;
+    width: 24px; height: 24px; line-height: 24px; text-align: center;
     border-radius: 50%;
     background: hsl(var(--primary) / 0.12);
     color: hsl(var(--primary));
-    font-size: 7.5pt; font-weight: 600; margin-top: 0.5px;
+    font-size: 9pt; font-weight: 600; margin-top: 0.5px;
   }
   .card-step p {
-    font-size: 7pt; color: hsl(var(--muted-foreground)); line-height: 1.45;
+    font-size: 8pt; color: hsl(var(--muted-foreground)); line-height: 1.5;
   }
   .card-step p strong { color: hsl(var(--foreground)); font-weight: 500; }
 
   .ref-table { width: 100%; border-collapse: collapse; }
   .ref-table td {
-    padding: 1.5mm 0; border-bottom: 1px solid hsl(var(--border) / 0.07);
-    font-size: 6.5pt; color: hsl(var(--muted-foreground)); line-height: 1.45;
+    padding: 1mm 0; border-bottom: 1px solid hsl(var(--border) / 0.07);
+    font-size: 7.5pt; color: hsl(var(--muted-foreground)); line-height: 1.5;
   }
   .ref-table tr:last-child td { border-bottom: none; }
   .ref-table td:first-child {
     color: hsl(var(--foreground)); font-weight: 500;
-    white-space: nowrap; width: 42%; padding-right: 2mm;
+    white-space: nowrap; width: 40%; padding-right: 3mm;
   }
 
   .tip-list { list-style: none; padding: 0; }
   .tip-list li {
-    padding: 1.5mm 0; border-bottom: 1px solid hsl(var(--border) / 0.07);
-    font-size: 6.5pt; color: hsl(var(--muted-foreground)); line-height: 1.45;
+    padding: 1.2mm 0; border-bottom: 1px solid hsl(var(--border) / 0.07);
+    font-size: 7.5pt; color: hsl(var(--muted-foreground)); line-height: 1.5;
     display: flex; align-items: flex-start; gap: 5px;
   }
   .tip-list li:last-child { border-bottom: none; padding-bottom: 0; }
   .tip-list li strong { color: hsl(var(--foreground)); font-weight: 500; }
-  .tip-icon { flex-shrink: 0; font-size: 8pt; line-height: 1.3; }
+  .tip-icon { flex-shrink: 0; font-size: 9pt; line-height: 1.4; }
 
   /* Full-width exit section */
   .exit-full {
     background: hsl(var(--card));
     border: 1px solid hsl(var(--destructive) / 0.15);
-    border-radius: var(--radius); padding: 4mm 4.5mm;
+    border-radius: var(--radius); padding: 4mm 5mm;
     display: flex; align-items: center; gap: 5mm;
+    page-break-inside: avoid;
   }
   .exit-combo {
     background: hsl(var(--card-2));
     border: 1.5px solid hsl(var(--destructive));
-    border-radius: var(--radius-sm); padding: 3mm 5mm; text-align: center;
+    border-radius: var(--radius-sm); padding: 2.5mm 5mm; text-align: center;
     flex-shrink: 0;
   }
   .exit-combo .keys {
-    font-size: 11pt; font-weight: 600; color: hsl(var(--destructive));
-    letter-spacing: 0.02em; margin-bottom: 1mm;
+    font-size: 12pt; font-weight: 600; color: hsl(var(--destructive));
+    letter-spacing: 0.02em; margin-bottom: 0.5mm;
   }
-  .exit-combo .desc { font-size: 6.5pt; color: hsl(var(--muted-foreground)); line-height: 1.4; }
+  .exit-combo .desc { font-size: 7.5pt; color: hsl(var(--muted-foreground)); line-height: 1.5; }
   .exit-info {
     flex: 1;
-    font-size: 6.5pt; color: hsl(var(--muted-foreground)); line-height: 1.5;
+    font-size: 8pt; color: hsl(var(--muted-foreground)); line-height: 1.5;
   }
   .exit-info strong { color: hsl(var(--foreground)); }
 
   .footer {
-    margin-top: 6mm; padding-top: 3mm;
+    margin-top: 3mm; padding-top: 2.5mm;
     border-top: 1px solid hsl(var(--border) / 0.07);
     display: flex; justify-content: space-between;
-    font-size: 5.5pt; color: hsl(var(--foreground) / 0.28);
+    font-size: 8pt; color: hsl(var(--foreground) / 0.28);
     letter-spacing: 0.06em; text-transform: uppercase; font-weight: 500;
   }
 
@@ -151,7 +153,7 @@
 <!-- MAIN FLOW — 2x2 grid -->
 <p class="section-label">Main Flow</p>
 
-<div class="grid cols-2" style="margin-bottom:6mm;">
+<div class="grid cols-2" style="margin-bottom:7mm;">
   <div class="card">
     <h4>Starting the Day</h4>
     <div class="card-steps">
@@ -225,8 +227,19 @@
   </div>
 </div>
 
-<!-- ADMIN + TIPS — now 1:1 split -->
-<div class="grid cols-2" style="margin-bottom:5mm;">
+<!-- EXIT 360° — slim full-width strip -->
+<div class="exit-full" style="margin-bottom:5mm;">
+  <div class="exit-combo">
+    <div class="keys">Volume Up + Volume Down</div>
+    <div class="desc">Hold both for <strong>3 seconds</strong></div>
+  </div>
+  <div class="exit-info">
+    <strong>Only way to exit 360° video.</strong> The controller back button and gestures do not work during immersive playback. Hold both volume buttons together for 3 seconds to return to the idle screen.
+  </div>
+</div>
+
+<!-- ADMIN + TIPS — 2-column -->
+<div class="grid cols-2" style="margin-bottom:0;">
 
   <div class="card">
     <p class="section-label" style="margin-bottom:3mm;">Admin Panel</p>
@@ -238,7 +251,7 @@
       <tr><td>Subtitles</td><td>Toggle subtitle overlay. Persists across restarts.</td></tr>
       <tr><td>Intro Video</td><td>Play intro.mp4 before main content. Persists.</td></tr>
     </table>
-    <p class="section-label" style="margin-top:5mm;margin-bottom:3mm;">Opening Admin</p>
+    <p class="section-label" style="margin-top:4mm;margin-bottom:3mm;">Opening Admin</p>
     <table class="ref-table">
       <tr><td>Idle screen</td><td>Tap <strong>Open Admin</strong></td></tr>
       <tr><td>Flat video playing</td><td><strong>Long-press</strong> anywhere for 3 seconds</td></tr>
@@ -257,19 +270,6 @@
     </ul>
   </div>
 
-</div>
-
-<!-- EXIT 360° — full width at the bottom -->
-<p class="section-label">Exit 360&deg;</p>
-
-<div class="exit-full" style="margin-bottom:0;">
-  <div class="exit-combo">
-    <div class="keys">Volume Up + Volume Down</div>
-    <div class="desc">Hold both for <strong>3 seconds</strong></div>
-  </div>
-  <div class="exit-info">
-    <strong>The controller back button and hand gestures do not work</strong> during 360&deg; immersive playback. Holding <strong>Volume Up + Volume Down</strong> together for 3 seconds is the <strong>only way to exit</strong> and return to the idle screen.
-  </div>
 </div>
 
 <div class="footer">
