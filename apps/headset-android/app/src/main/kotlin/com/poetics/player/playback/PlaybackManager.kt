@@ -2,6 +2,7 @@ package com.poetics.player.playback
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.PowerManager
 import android.util.Log
 import androidx.media3.common.PlaybackException
@@ -285,6 +286,20 @@ class PlaybackManager(
         if (_playbackState.value != PlaybackState.PAUSED) return false
         exo.play()
         _playbackState.value = PlaybackState.PLAYING
+        return true
+    }
+
+    /** Set audio volume (§3 "set_volume" command, level in 0.0..1.0). */
+    fun setVolume(level: Float): Boolean {
+        val clamped = level.coerceIn(0f, 1f)
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (clamped * maxVol).toInt()
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        Log.i(TAG, "setVolume level=$clamped target=$target/$maxVol")
+        if (_videoFormat.value.usesImmersiveActivity) {
+            VrPlaybackBridge.writeCommand(appContext, "volume:$clamped")
+        }
         return true
     }
 

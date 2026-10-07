@@ -388,9 +388,15 @@ class MainActivity : ComponentActivity() {
                 "stop" -> vm.playbackManager.stop()
                 "pause" -> vm.playbackManager.pause()
                 "resume" -> vm.playbackManager.resume()
+                "set_volume" -> {
+                    val rawLevel = targetIntent.getStringExtra("level")?.toFloatOrNull()
+                        ?: if (targetIntent.hasExtra("level")) targetIntent.getFloatExtra("level", 0.5f) else 0.5f
+                    vm.playbackManager.setVolume(rawLevel)
+                }
                 "reboot" -> {}
             }
             targetIntent.removeExtra("command")
+            targetIntent.removeExtra("level")
             targetIntent.removeExtra("video")
         }
 

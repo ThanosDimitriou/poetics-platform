@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import {
   PanelRight, PanelRightClose, Battery, BatteryCharging, Thermometer,
-  Wifi, WifiOff, Square, RotateCw,
+  Wifi, WifiOff, Square, RotateCw, Pause, Play,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Pod } from '@/types/pod';
@@ -162,17 +162,34 @@ function PodControlCard({
           )}
 
           {/* Control center */}
-          <div className="mt-2.5 grid grid-cols-2 gap-1">
+          <div className="mt-2.5 flex items-center gap-1">
+            {displayState === 'playing' ? (
+              <Button
+                variant="ghost" size="sm"
+                className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground flex-1"
+                onClick={() => sendCommand('pause')}
+              >
+                <Pause className="w-3 h-3 mr-1" /> Pause
+              </Button>
+            ) : displayState === 'paused' ? (
+              <Button
+                variant="ghost" size="sm"
+                className="h-7 px-2 text-[10px] text-emerald-500 hover:text-emerald-400 flex-1"
+                onClick={() => sendCommand('resume')}
+              >
+                <Play className="w-3 h-3 mr-1" /> Resume
+              </Button>
+            ) : null}
             <Button
               variant="ghost" size="sm"
-              className="h-7 text-[10px] text-muted-foreground hover:text-destructive"
+              className="h-7 px-2 text-[10px] text-muted-foreground hover:text-destructive flex-1"
               onClick={() => (onClearPod ? onClearPod(pod.id) : sendCommand('stop'))}
             >
               <Square className="w-3 h-3 mr-1" /> Stop
             </Button>
             <Button
               variant="ghost" size="sm"
-              className="h-7 text-[10px] text-muted-foreground hover:text-foreground"
+              className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground flex-1"
               onClick={() => sendCommand('reboot')}
             >
               <RotateCw className="w-3 h-3 mr-1" /> Reboot

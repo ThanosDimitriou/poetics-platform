@@ -43,10 +43,14 @@ vi.mock('@/hooks/useEventExperiences', () => ({
 function createEvent(id: string, name: string, daysFromNow: number, overrides = {}) {
   const d = new Date();
   d.setDate(d.getDate() + daysFromNow);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const localDateStr = `${year}-${month}-${day}`;
   return {
     id,
     name,
-    event_date: d.toISOString().slice(0, 10),
+    event_date: localDateStr,
     start_time: '09:00',
     end_time: '21:00',
     slot_duration_minutes: 30,

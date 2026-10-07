@@ -52,6 +52,14 @@ export function usePodControlActions(operatorName: string, updatePod: UpdatePod)
     void enqueueDeviceCommandForPod(pod.id, 'stop', {}, operatorName);
   }, [operatorName, updatePod]);
 
+  const pause = useCallback((pod: Pod) => {
+    void enqueueDeviceCommandForPod(pod.id, 'pause', {}, operatorName);
+  }, [operatorName]);
+
+  const resume = useCallback((pod: Pod) => {
+    void enqueueDeviceCommandForPod(pod.id, 'resume', {}, operatorName);
+  }, [operatorName]);
+
   const setVolume = useCallback((pod: Pod, level: number) => {
     void enqueueDeviceCommandForPod(pod.id, 'set_volume', { level: level / 100 }, operatorName);
   }, [operatorName]);
@@ -82,7 +90,7 @@ export function usePodControlActions(operatorName: string, updatePod: UpdatePod)
     [operatorName, updatePod],
   );
 
-  return { launch, stop, setVolume, setKiosk, setStaged, setSubtitles };
+  return { launch, stop, pause, resume, setVolume, setKiosk, setStaged, setSubtitles };
 }
 
 export type PodControlActions = ReturnType<typeof usePodControlActions>;

@@ -193,19 +193,12 @@ class CommandExecutor(
             ?: return CommandResult.Failed("Missing 'level' in set_volume payload")
 
         val clampedLevel = level.coerceIn(0f, 1f)
-
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val targetVolume = (clampedLevel * maxVolume).toInt()
-
-        audioManager.setStreamVolume(
-            AudioManager.STREAM_MUSIC,
-            targetVolume,
-            0 // no flags — no UI toast
-        )
-
-        Log.i(TAG, "Volume set to $targetVolume / $maxVolume (level=$clampedLevel)")
-        return CommandResult.Success
+        val success = playbackManager.setVolume(clampedLevel)
+        return if (success) {
+            CommandResult.Success
+        } else {
+            CommandResult.Failed("Failed to set volume")
+        }
     }
 
     // ── Ack ─────────────────────────────────────────────────

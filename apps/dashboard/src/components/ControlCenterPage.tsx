@@ -32,7 +32,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import {
-  Play, Square, MonitorPlay, Volume2, LayoutGrid, List, PanelLeft,
+  Play, Pause, Square, MonitorPlay, Volume2, LayoutGrid, List, PanelLeft,
   Battery, BatteryCharging, Thermometer, Calendar, PlayCircle, X,
   ChevronDown, AlertTriangle, Film, Captions,
 } from 'lucide-react';
@@ -267,6 +267,14 @@ export function ControlCenterPage({ operatorName, onManageDevices }: ControlCent
     selectedPods.forEach((p) => actions.stop(p));
     toast({ title: '⏹ Stopped', description: `${selectedPods.length} pod${selectedPods.length === 1 ? '' : 's'} reset to idle` });
   };
+  const bulkPause = () => {
+    onlineSelected.forEach((p) => actions.pause(p));
+    toast({ title: '⏸ Paused', description: `${onlineSelected.length} pod${onlineSelected.length === 1 ? '' : 's'}` });
+  };
+  const bulkResume = () => {
+    onlineSelected.forEach((p) => actions.resume(p));
+    toast({ title: '▶ Resumed', description: `${onlineSelected.length} pod${onlineSelected.length === 1 ? '' : 's'}` });
+  };
   const bulkVolumeCommit = (level: number) => {
     setBulkVolume(level);
     onlineSelected.forEach((p) => actions.setVolume(p, level));
@@ -397,6 +405,12 @@ export function ControlCenterPage({ operatorName, onManageDevices }: ControlCent
               </Select>
               <Button size="sm" className="h-8 text-xs" onClick={bulkLaunch} disabled={onlineSelected.length === 0}>
                 <Play className="w-3.5 h-3.5 mr-1" fill="currentColor" /> Launch
+              </Button>
+              <Button size="sm" variant="outline" className="h-8 text-xs" onClick={bulkPause} disabled={onlineSelected.length === 0}>
+                <Pause className="w-3.5 h-3.5 mr-1" /> Pause
+              </Button>
+              <Button size="sm" variant="outline" className="h-8 text-xs" onClick={bulkResume} disabled={onlineSelected.length === 0}>
+                <Play className="w-3.5 h-3.5 mr-1" /> Resume
               </Button>
               <Button size="sm" variant="outline" className="h-8 text-xs" onClick={bulkStop}>
                 <Square className="w-3.5 h-3.5 mr-1" fill="currentColor" /> Stop
@@ -592,6 +606,8 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
     toast({ title: '🚀 Launched', description: `${selectedExp.name} on ${pod.name}` });
   };
   const handleStop = () => { actions.stop(pod); toast({ title: '⏹ Stopped', description: `${pod.name} returned to idle` }); };
+  const handlePause = () => { actions.pause(pod); toast({ title: '⏸ Paused', description: `Paused ${pod.name}` }); };
+  const handleResume = () => { actions.resume(pod); toast({ title: '▶ Resumed', description: `Resumed ${pod.name}` }); };
   
   
   const handleVolumeCommit = (level: number) => { setVolume(level); actions.setVolume(pod, level); };
@@ -764,11 +780,28 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
+                  {playback?.phase === 'paused' ? (
+                    <button
+                      onClick={handleResume}
+                      disabled={!isOnline}
+                      className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold uppercase transition-all hover:bg-emerald-500/20 disabled:opacity-40 disabled:pointer-events-none"
+                    >
+                      <Play className="w-3.5 h-3.5" fill="currentColor" /> Resume
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handlePause}
+                      disabled={!isOnline || !isActive}
+                      className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-foreground/5 border border-border text-muted-foreground text-[11px] font-bold uppercase transition-all hover:bg-foreground/10 hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"
+                    >
+                      <Pause className="w-3.5 h-3.5" /> Pause
+                    </button>
+                  )}
                   <button
                     onClick={handleStop}
                     disabled={!isOnline}
-                    className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-foreground/5 border border-border text-muted-foreground text-[11px] font-bold uppercase transition-all hover:bg-foreground/10 hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"
+                    className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-foreground/5 border border-border text-muted-foreground text-[11px] font-bold uppercase transition-all hover:bg-foreground/10 hover:text-destructive disabled:opacity-40 disabled:pointer-events-none"
                   >
                     <Square className="w-3.5 h-3.5" fill="currentColor" /> Stop
                   </button>
@@ -837,20 +870,39 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {isActive ? (
-                    <button
-                      onClick={handleStop}
-                      disabled={!isOnline}
-                      className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-destructive/15 border border-destructive/40 text-destructive text-[11px] font-bold uppercase transition-all hover:bg-destructive/25 disabled:opacity-40 disabled:pointer-events-none"
-                    >
-                      <Square className="w-3.5 h-3.5" fill="currentColor" /> Stop
-                    </button>
+                    <>
+                      {playback?.phase === 'paused' ? (
+                        <button
+                          onClick={handleResume}
+                          disabled={!isOnline}
+                          className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[11px] font-bold uppercase transition-all hover:bg-emerald-500/25 disabled:opacity-40 disabled:pointer-events-none"
+                        >
+                          <Play className="w-3.5 h-3.5" fill="currentColor" /> Resume
+                        </button>
+                      ) : (
+                        <button
+                          onClick={handlePause}
+                          disabled={!isOnline}
+                          className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-foreground/5 border border-border text-muted-foreground text-[11px] font-bold uppercase transition-all hover:bg-foreground/10 hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"
+                        >
+                          <Pause className="w-3.5 h-3.5" /> Pause
+                        </button>
+                      )}
+                      <button
+                        onClick={handleStop}
+                        disabled={!isOnline}
+                        className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-destructive/15 border border-destructive/40 text-destructive text-[11px] font-bold uppercase transition-all hover:bg-destructive/25 disabled:opacity-40 disabled:pointer-events-none"
+                      >
+                        <Square className="w-3.5 h-3.5" fill="currentColor" /> Stop
+                      </button>
+                    </>
                   ) : (
                     <button
                       onClick={handleLaunch}
                       disabled={!selectedExp || !isOnline}
-                      className="flex items-center justify-center gap-1.5 h-9 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold uppercase transition-all hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none shadow-[0_0_15px_hsl(var(--primary)/0.15)]"
+                      className="col-span-2 flex items-center justify-center gap-1.5 h-9 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold uppercase transition-all hover:brightness-110 disabled:opacity-40 disabled:pointer-events-none shadow-[0_0_15px_hsl(var(--primary)/0.15)]"
                     >
                       <Play className="w-3.5 h-3.5" fill="currentColor" /> Play
                     </button>

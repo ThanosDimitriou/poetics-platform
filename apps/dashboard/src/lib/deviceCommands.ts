@@ -1,7 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { broadcastDeviceCommand } from '@/hooks/usePodLiveChannel';
 
-export type DeviceCommand = 'launch' | 'stop' | 'pause' | 'reboot' | 'set_volume';
+export type DeviceCommand = 'launch' | 'stop' | 'pause' | 'resume' | 'reboot' | 'set_volume';
 
 /**
  * Read the org-level intro videos (unskippable clips that play before every

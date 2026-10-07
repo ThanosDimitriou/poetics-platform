@@ -2,6 +2,7 @@ package com.poetics.player.ui
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -509,6 +510,21 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
                         returnToIdle()
                         finish()
                         return  // Don't schedule next update — activity is finishing
+                    }
+                    else -> {
+                        if (cmd.startsWith("volume:")) {
+                            val levelStr = cmd.removePrefix("volume:")
+                            val level = levelStr.toFloatOrNull()
+                            if (level != null) {
+                                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                audioManager?.let { am ->
+                                    val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                    val target = (level.coerceIn(0f, 1f) * maxVol).toInt()
+                                    am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                                    Log.i(TAG, "Applied volume $target/$maxVol via bridge command")
+                                }
+                            }
+                        }
                     }
                 }
             }
