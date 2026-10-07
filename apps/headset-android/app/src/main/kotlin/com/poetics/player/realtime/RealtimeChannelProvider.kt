@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.JsonObject
 import android.util.Log
 
+private const val TAG = "SupabaseChannelProvider"
+
 /**
  * Thin abstraction over Supabase Realtime channel operations.
  * Production code uses [SupabaseChannelProvider]; tests use a lightweight fake.
@@ -145,6 +147,7 @@ private class SupabaseChannelHandle(private val ch: RealtimeChannel) : ChannelHa
     private var presenceSubscription: Job? = null
 
     override suspend fun subscribe() {
+        Log.i(TAG, "subscribe() called for ${ch.topic}, ch.status=${ch.status.value}, rt.status=${SupabaseProvider.realtime.status.value}")
         if (presenceSubscription?.isActive != true) {
             // Collecting a presence flow before subscribe forces the SDK to enable
             // presence in the join payload without changing app behavior.
@@ -153,6 +156,7 @@ private class SupabaseChannelHandle(private val ch: RealtimeChannel) : ChannelHa
                 .launchIn(presenceScope)
         }
         ch.subscribe(blockUntilSubscribed = true)
+        Log.i(TAG, "subscribe() completed for ${ch.topic}, ch.status=${ch.status.value}")
     }
 
     override suspend fun unsubscribe() {

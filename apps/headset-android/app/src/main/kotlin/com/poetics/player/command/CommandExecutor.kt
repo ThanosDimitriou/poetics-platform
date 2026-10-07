@@ -96,6 +96,7 @@ class CommandExecutor(
                 "launch"     -> handleLaunch(command.payload)
                 "stop"       -> handleStop()
                 "pause"      -> handlePause()
+                "resume"     -> handleResume()
                 "reboot"     -> handleReboot()
                 "set_volume" -> handleSetVolume(command.payload)
                 else -> {
@@ -160,6 +161,15 @@ class CommandExecutor(
             CommandResult.Success
         } else {
             CommandResult.Failed("Nothing to pause or pause not supported")
+        }
+    }
+
+    private fun handleResume(): CommandResult {
+        val resumed = playbackManager.resume()
+        return if (resumed) {
+            CommandResult.Success
+        } else {
+            CommandResult.Failed("Nothing to resume or resume not supported")
         }
     }
 

@@ -170,14 +170,17 @@ class HeartbeatService : Service() {
          */
         fun onAppResume() {
             Log.i(TAG, "App resumed (headset wake) — resuming heartbeat")
-            if (!screenOn) {
+            val wasSleeping = !screenOn
+            if (wasSleeping) {
                 kioskReplayPending = true
             }
             screenOn = true
             heartbeatServiceRef?.startHeartbeatLoop()
             heartbeatServiceRef?.pushIdleLobbyStatus()
-            CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
-                realtimeManager?.onScreenOn()
+            if (wasSleeping) {
+                CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                    realtimeManager?.onScreenOn()
+                }
             }
         }
 

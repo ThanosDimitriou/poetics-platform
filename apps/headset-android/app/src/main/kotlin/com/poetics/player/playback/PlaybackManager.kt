@@ -116,21 +116,36 @@ class PlaybackManager(
         IdleLobbyBridge.requestClose(appContext)
         currentSubtitlePreferences = subtitlePreferences
 
-        // Check file exists
-        val videoFile = File(videoDir, videoFileName)
-        if (!videoFile.exists()) {
+        // Check file exists (with fallback variant, e.g. Genesis.mp4 <-> Genesis_360.mp4)
+        val candidate = File(videoDir, videoFileName)
+        val actualVideoFile = if (candidate.exists()) {
+            candidate
+        } else {
+            val altName = if (videoFileName.contains("_360")) {
+                videoFileName.replace("_360", "")
+            } else {
+                val ext = videoFileName.substringAfterLast('.', "")
+                val base = videoFileName.substringBeforeLast('.')
+                if (ext.isNotEmpty()) "${base}_360.$ext" else "${base}_360"
+            }
+            val alt = File(videoDir, altName)
+            if (alt.exists()) alt else candidate
+        }
+        val actualVideoFileName = actualVideoFile.name
+
+        if (!actualVideoFile.exists()) {
             Log.e(TAG, "Video not found: $videoFileName")
             _errorMessage.value = "Video not found: $videoFileName"
             _playbackState.value = PlaybackState.ERROR
             return false
         }
 
-        val resolvedFormat = videoFormatResolver.resolve(videoFile)
+        val resolvedFormat = videoFormatResolver.resolve(actualVideoFile)
         val detectedFormat = resolvedFormat.format
         val detectedType = detectedFormat.videoType
         Log.i(
             TAG,
-            "Resolved video format via ${resolvedFormat.source.logLabel}: $detectedFormat ($detectedType) for $videoFileName",
+            "Resolved video format via ${resolvedFormat.source.logLabel}: $detectedFormat ($detectedType) for $actualVideoFileName",
         )
 
         // Stop any current playback first
@@ -139,12 +154,12 @@ class PlaybackManager(
         _videoType.value = detectedType
 
         if (detectedFormat.usesImmersiveActivity) {
-            val immersiveQueue = buildImmersiveQueue(videoFileName, introVideoFileNames)
-            val firstImmersiveVideoFileName = immersiveQueue.firstOrNull() ?: videoFileName
+            val immersiveQueue = buildImmersiveQueue(actualVideoFileName, introVideoFileNames)
+            val firstImmersiveVideoFileName = immersiveQueue.firstOrNull() ?: actualVideoFileName
             val firstImmersiveFormat = videoFormatResolver.resolve(File(videoDir, firstImmersiveVideoFileName)).format
             Log.i(
                 TAG,
-                "Launching immersive activity for first=$firstImmersiveVideoFileName main=$videoFileName queue=$immersiveQueue with $firstImmersiveFormat",
+                "Launching immersive activity for first=$firstImmersiveVideoFileName main=$actualVideoFileName queue=$immersiveQueue with $firstImmersiveFormat",
             )
             if (!wasReplacingImmersive) {
                 VrPlaybackBridge.clear(appContext)
@@ -166,7 +181,7 @@ class PlaybackManager(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             _currentExperienceId.value = experienceId
-            _currentVideoFileName.value = videoFileName
+            _currentVideoFileName.value = actualVideoFileName
             _playbackState.value = PlaybackState.LOADING
             _errorMessage.value = null
             vrLaunchTimeMs = System.currentTimeMillis()
@@ -182,7 +197,7 @@ class PlaybackManager(
             attachListener(it)
         }
 
-        val preparedSubtitles = SubtitleResolver.preparePlayback(videoFileName, subtitlePreferences, videoDir)
+        val preparedSubtitles = SubtitleResolver.preparePlayback(actualVideoFileName, subtitlePreferences, videoDir)
 
         // Configure and start
         exo.repeatMode = Player.REPEAT_MODE_OFF
@@ -192,7 +207,7 @@ class PlaybackManager(
         exo.prepare()
 
         _currentExperienceId.value = experienceId
-        _currentVideoFileName.value = videoFileName
+        _currentVideoFileName.value = actualVideoFileName
         _playbackState.value = PlaybackState.LOADING
         _errorMessage.value = null
 
@@ -255,6 +270,21 @@ class PlaybackManager(
         if (!exo.isPlaying && _playbackState.value != PlaybackState.PLAYING) return false
         exo.pause()
         _playbackState.value = PlaybackState.PAUSED
+        return true
+    }
+
+    /** Resume the current video (§3 "resume" command). */
+    fun resume(): Boolean {
+        if (_videoFormat.value.usesImmersiveActivity) {
+            if (_playbackState.value != PlaybackState.PAUSED) return false
+            VrPlaybackBridge.writeCommand(appContext, "resume")
+            return true
+        }
+
+        val exo = player ?: return false
+        if (_playbackState.value != PlaybackState.PAUSED) return false
+        exo.play()
+        _playbackState.value = PlaybackState.PLAYING
         return true
     }
 

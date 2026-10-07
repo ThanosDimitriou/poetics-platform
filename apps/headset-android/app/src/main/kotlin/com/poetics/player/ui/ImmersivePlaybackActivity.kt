@@ -496,6 +496,14 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
                             }
                         }
                     }
+                    "resume" -> {
+                        exoPlayer?.let { player ->
+                            if (!player.isPlaying) {
+                                player.play()
+                                Log.i(TAG, "Resumed 360° playback via bridge command")
+                            }
+                        }
+                    }
                     "stop" -> {
                         Log.i(TAG, "Stopping 360° playback via bridge command")
                         returnToIdle()

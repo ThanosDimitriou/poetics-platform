@@ -216,6 +216,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Direct pairing session import (used for automated provisioning / zero human intervention).
+     */
+    fun importPairingSession(
+        deviceId: String,
+        deviceToken: String,
+        organizationId: String,
+        podId: String?,
+        accessToken: String?,
+        refreshToken: String?,
+        expiresAt: Long?,
+        topic: String?,
+    ) {
+        viewModelScope.launch {
+            _isPairing.value = true
+            _pairingError.value = null
+            try {
+                secureStorage.storePairingData(
+                    deviceToken = deviceToken,
+                    deviceId = deviceId,
+                    organizationId = organizationId,
+                    podId = podId,
+                )
+                if (accessToken != null && refreshToken != null) {
+                    val resolvedTopic = topic ?: "pods:$organizationId"
+                    secureStorage.storeRealtimeSession(
+                        accessToken = accessToken,
+                        refreshToken = refreshToken,
+                        expiresAt = expiresAt ?: (System.currentTimeMillis() / 1000L + 3600L),
+                        topic = resolvedTopic,
+                    )
+                    _rtSessionExpiresAt.value = expiresAt
+                }
+                _deviceId.value = deviceId
+                _podId.value = podId
+                _organizationId.value = organizationId
+                _currentScreen.value = Screen.IDLE
+
+                realtimeManager.connect()
+                Log.i(TAG, "importPairingSession() — connected device=$deviceId pod=$podId topic=$topic")
+            } catch (e: Exception) {
+                Log.e(TAG, "importPairingSession failed", e)
+                _pairingError.value = e.message
+            } finally {
+                _isPairing.value = false
+            }
+        }
+    }
+
     // ── Unpair ──────────────────────────────────────────────
 
     fun handleUnpair() {
