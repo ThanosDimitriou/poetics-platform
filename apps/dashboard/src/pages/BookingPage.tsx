@@ -161,6 +161,29 @@ function QrCheckinCode({ bookingId, bookingCode }: { bookingId: string; bookingC
   );
 }
 
+const DEFAULT_CONSENT_SECTIONS = [
+  {
+    title: 'Understanding of Risks',
+    body: 'I understand that the use of virtual reality (VR) equipment may cause dizziness, nausea, disorientation, headache, eye strain, loss of balance, or other temporary discomforts. In rare cases, individuals with a history of epileptic seizures or photosensitivity may experience symptoms during or after VR use.\nFor minors, VR use may involve heightened risks including dizziness, risk of falls or collisions, and potential effects on visual development at younger ages.',
+  },
+  {
+    title: 'Health Responsibility',
+    body: 'I declare that, to the best of my knowledge, I do not suffer from medical conditions that make VR use unsafe, including epilepsy, photosensitivity, serious heart disease, severe psychiatric disorders, or significant balance or vision problems.\nIf I am the parent or legal guardian of a minor participant, I confirm that the minor does not suffer from epilepsy, photosensitivity, serious heart or respiratory conditions, significant vision or balance issues, or psychological or psychiatric disorders that could make VR participation unsafe.',
+  },
+  {
+    title: 'Equipment Use and Safety',
+    body: 'I agree to use all VR equipment strictly according to the instructions provided by Poetics staff. I will remain seated or standing only in the designated area and avoid sudden movements or unsafe behavior. I will respect the equipment, venue, and other participants.\nIf I feel any discomfort (including dizziness, nausea, panic, pain, or visual disturbance), I will immediately stop the experience, remove the VR equipment, and notify staff.',
+  },
+  {
+    title: 'Supervision of Minors',
+    body: 'If the participant is a minor, the parent or legal guardian assumes full responsibility for supervising the minor during the VR experience, remaining present on-site and ensuring the minor follows all instructions and stops the experience immediately if discomfort occurs.',
+  },
+  {
+    title: 'Voluntary Participation & Liability Waiver',
+    body: 'Participation in the Poetics VR experience is voluntary. I acknowledge that VR experiences involve inherent risks and voluntarily assume all risks related to my participation.\nTo the fullest extent permitted by applicable law, I waive any claims, demands, or legal actions against Poetics, its partners, affiliates, employees, and agents for any physical, psychological, or material injury arising from participation in the Poetics VR experience, except in cases of fraud or gross negligence.',
+  },
+];
+
 export default function BookingPage() {
   const { token, status: routeStatus } = useParams<{ token: string; status?: string }>();
 
@@ -186,7 +209,7 @@ export default function BookingPage() {
   const [isMinor, setIsMinor] = useState(false);
   const [guardianConsent, setGuardianConsent] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [consentSections, setConsentSections] = useState<{title: string; body: string}[]>([]);
+  const [consentSections, setConsentSections] = useState<{title: string; body: string}[]>(DEFAULT_CONSENT_SECTIONS);
   const [consentAdultLabel, setConsentAdultLabel] = useState('I have read and agree to the Consent & Liability Release Statement.');
   const [consentMinorLabel, setConsentMinorLabel] = useState('I am the parent or legal guardian. I have read the Consent & Liability Release and agree on behalf of the minor, assuming full responsibility for their supervision and safety.');
 
@@ -203,47 +226,16 @@ export default function BookingPage() {
   const singleExperience = experiences.length === 1;
   const isWaitlist = event?.booking_mode === 'waitlist';
 
-  const fetchConsentText = useCallback(async () => {
-    try {
-      const res = await fetch(
-        `${SUPABASE_URL}/rest/v1/rpc/get_consent_settings`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          },
-          body: JSON.stringify({}),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        for (const row of data) {
-          if (row.key === 'consent_sections') {
-            try {
-              setConsentSections(JSON.parse(row.value));
-            } catch {
-              setConsentSections([]);
-            }
-          } else if (row.key === 'consent_adult_label') {
-            setConsentAdultLabel(row.value);
-          } else if (row.key === 'consent_minor_label') {
-            setConsentMinorLabel(row.value);
-          }
-        }
-      }
-    } catch {
-      // Ignore consent copy fetch failures; the booking flow still renders.
-    }
-  }, []);
-
   const fetchAvailability = useCallback(async () => {
     try {
       const clientLocalTime = `${String(new Date().getHours()).padStart(2,'0')}:${String(new Date().getMinutes()).padStart(2,'0')}`;
       const res = await fetch(`${SUPABASE_URL}/functions/v1/get-availability`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        },
         body: JSON.stringify({ token, client_local_time: clientLocalTime }),
       });
       if (!res.ok) {
@@ -311,6 +303,7 @@ export default function BookingPage() {
           headers: {
             'Content-Type': 'application/json',
             'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
           },
           body: JSON.stringify({
             booking_id: bookingId,
@@ -373,13 +366,11 @@ export default function BookingPage() {
     if (routeStatus === 'cancel') {
       setStep('payment_cancelled');
       void fetchAvailability();
-      void fetchConsentText();
       return;
     }
 
     void fetchAvailability();
-    void fetchConsentText();
-  }, [token, routeStatus, fetchAvailability, fetchConsentText, fetchConfirmedBooking]);
+  }, [token, routeStatus, fetchAvailability, fetchConfirmedBooking]);
 
   const handleBook = async () => {
     const validation = bookingSchema.safeParse({ guest_name: guestName, guest_email: guestEmail });
@@ -405,7 +396,11 @@ export default function BookingPage() {
         // Redirect to Stripe Checkout
         const res = await fetch(`${SUPABASE_URL}/functions/v1/create-checkout-session`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+          },
           body: JSON.stringify({
             token,
             guest_name: guestName.trim(),
@@ -429,7 +424,11 @@ export default function BookingPage() {
       // Direct booking (no payment)
       const res = await fetch(`${SUPABASE_URL}/functions/v1/book-slot`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        },
         body: JSON.stringify({
           token,
           guest_name: guestName.trim(),
