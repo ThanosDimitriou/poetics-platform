@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { Activity, Radio, RadioTower, AlertTriangle, Loader2, WifiOff, KeyRound, Clock } from 'lucide-react';
+import { Activity, Radio, RadioTower, AlertTriangle, Loader2, WifiOff, KeyRound, Clock, Layers } from 'lucide-react';
 import { usePodLiveChannel, type PodLiveStatus, type PodLiveAuthState } from '@/hooks/usePodLiveChannel';
 import { usePodDevices } from '@/hooks/usePodDevices';
+import { getOfflineQueue } from '@/lib/offlineQueue';
 import {
   Popover,
   PopoverContent,
@@ -54,10 +55,28 @@ export function RealtimeHealthIndicator({
   const { byPodId } = usePodDevices();
   const { status, lastTelemetryAt, presence, authState, lastTokenCheckAt } = usePodLiveChannel(byPodId.size > 0);
   const [now, setNow] = useState(Date.now());
+  const [offlineCount, setOfflineCount] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return getOfflineQueue().length;
+    }
+    return 0;
+  });
 
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(i);
+  }, []);
+
+  useEffect(() => {
+    const handleQueueChange = () => {
+      setOfflineCount(getOfflineQueue().length);
+    };
+    window.addEventListener('poetics:offline_queue_changed', handleQueueChange);
+    window.addEventListener('poetics:offline_queue_flushed', handleQueueChange);
+    return () => {
+      window.removeEventListener('poetics:offline_queue_changed', handleQueueChange);
+      window.removeEventListener('poetics:offline_queue_flushed', handleQueueChange);
+    };
   }, []);
 
   const meta = STATUS_META[status];
@@ -81,8 +100,8 @@ export function RealtimeHealthIndicator({
   const triggerLabel = hasPendingUpdates
     ? 'Syncing'
     : !isConnected
-      ? 'Offline'
-      : 'Realtime';
+      ? (offlineCount > 0 ? `Offline (${offlineCount})` : 'Offline')
+      : (offlineCount > 0 ? `Queue (${offlineCount})` : 'Realtime');
   const triggerText = hasPendingUpdates
     ? 'text-status-inactive'
     : !isConnected
@@ -234,6 +253,21 @@ export function RealtimeHealthIndicator({
               title="Devices considered online via the database heartbeat fallback"
             >
               {effectiveLiveDevices}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <Layers className="h-3.5 w-3.5" />
+              Offline mutations
+            </span>
+            <span
+              className={cn(
+                'font-medium',
+                offlineCount > 0 ? 'text-status-inactive' : 'text-foreground',
+              )}
+            >
+              {offlineCount > 0 ? `${offlineCount} pending` : 'Synced'}
             </span>
           </div>
 

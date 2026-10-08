@@ -1,40 +1,66 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  enqueueOfflineMutation,
+  getOfflineQueue,
+  flushOfflineQueue,
+  clearOfflineQueue,
+} from '@/lib/offlineQueue';
 
-describe('usePods offline queue', () => {
+describe('usePods offline mutation queue & sync', () => {
   beforeEach(() => {
+    localStorage.clear();
+    clearOfflineQueue();
     vi.clearAllMocks();
   });
 
-  it('updatePod while offline: supabase update NOT called (logic test)', () => {
-    const isOnline = false;
-    const updateCalled = isOnline ? true : false;
-    expect(updateCalled).toBe(false);
+  it('updatePod while offline: queues mutation locally without crashing', () => {
+    const mut = enqueueOfflineMutation('pod_update', 'pod-alpha', {
+      status: 'occupied',
+      current_experience_id: 'exp-789',
+    });
+
+    const queue = getOfflineQueue();
+    expect(queue).toHaveLength(1);
+    expect(queue[0].entityId).toBe('pod-alpha');
+    expect((queue[0].payload as any).status).toBe('occupied');
   });
 
-  it('network online event: pending updates flushed (logic test)', () => {
-    const wasOffline = true;
-    const hasPendingUpdates = true;
-    const networkComesBack = true;
+  it('network online event: pending updates flushed to executor', async () => {
+    enqueueOfflineMutation('pod_update', 'pod-1', { status: 'occupied' });
+    enqueueOfflineMutation('pod_command', 'pod-2', { action: 'pause' });
 
-    const shouldFlush = wasOffline && hasPendingUpdates && networkComesBack;
-    expect(shouldFlush).toBe(true);
+    const serverCalls: string[] = [];
+    const mockExecutor = vi.fn(async (mutation) => {
+      serverCalls.push(mutation.entityId);
+      return true;
+    });
+
+    const res = await flushOfflineQueue(mockExecutor);
+
+    expect(res.flushedCount).toBe(2);
+    expect(res.remainingCount).toBe(0);
+    expect(serverCalls).toEqual(['pod-1', 'pod-2']);
+    expect(getOfflineQueue()).toHaveLength(0);
   });
 
-  it('optimistic update applied immediately (logic test)', () => {
-    // Optimistic updates are applied before server confirmation
-    const beforeServerConfirm = true;
-    expect(beforeServerConfirm).toBe(true);
-  });
+  it('optimistic updates are preserved if flush partially fails', async () => {
+    enqueueOfflineMutation('pod_update', 'pod-1', { status: 'occupied' });
+    enqueueOfflineMutation('pod_update', 'pod-2', { status: 'maintenance' });
 
-  it('hasPendingUpdates is true while offline (logic test)', () => {
-    const isOffline = true;
-    const pendingUpdates = true;
-    expect(isOffline && pendingUpdates).toBe(true);
-  });
+    const mockExecutor = vi.fn(async (mutation) => {
+      if (mutation.entityId === 'pod-1') return true;
+      return false; // pod-2 rejected by temporary server error
+    });
 
-  it('hasPendingUpdates clears after successful flush (logic test)', () => {
-    const flushSucceeded = true;
-    const pendingCleared = true;
-    expect(flushSucceeded && pendingCleared).toBe(true);
+    const res = await flushOfflineQueue(mockExecutor);
+
+    expect(res.flushedCount).toBe(1);
+    expect(res.failedCount).toBe(1);
+    expect(res.remainingCount).toBe(1);
+
+    const remaining = getOfflineQueue();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].entityId).toBe('pod-2');
+    expect(remaining[0].retryCount).toBe(1);
   });
 });
