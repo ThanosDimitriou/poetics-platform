@@ -180,7 +180,7 @@ describe('Venue-Grade Offline Mutation Queue & PIN Cache', () => {
       expect(queue).toHaveLength(1);
       expect(queue[0].type).toBe('guest_checkin');
       expect(queue[0].entityId).toBe('123456');
-      expect((queue[0].payload as any).podId).toBe('pod-3');
+      expect((queue[0].payload as { podId?: string }).podId).toBe('pod-3');
     });
   });
 });

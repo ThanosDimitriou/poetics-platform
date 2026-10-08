@@ -22,7 +22,7 @@ describe('usePods offline mutation queue & sync', () => {
     const queue = getOfflineQueue();
     expect(queue).toHaveLength(1);
     expect(queue[0].entityId).toBe('pod-alpha');
-    expect((queue[0].payload as any).status).toBe('occupied');
+    expect((queue[0].payload as { status?: string }).status).toBe('occupied');
   });
 
   it('network online event: pending updates flushed to executor', async () => {

@@ -201,10 +201,36 @@ def main():
         page.wait_for_timeout(2500)
 
         # ----------------------------------------------------
-        # Domain 8 & 9: Live VR Playback & Standalone Offline Kiosk APK
+        # Domain 8: Venue Offline Resilience & Mutation Queue
         # ----------------------------------------------------
-        print("  -> Transitioning to Standalone Offline Kiosk APK on Quest 3S")
-        page.evaluate("() => { window.showcase.switchTab('control'); window.showcase.setStageBanner('Hardware Test: Standalone Offline Kiosk (Meta Spatial SDK 360°)'); }")
+        print("  -> Domain 8: Venue Offline Resilience & Mutation Queue")
+        page.evaluate("() => { window.showcase.switchTab('offline'); window.showcase.setStageBanner('Domain 8: Offline-First Queue, Local PIN Cache & Replay Sync'); }")
+        page.wait_for_timeout(2500)
+
+        print("     Testing: Simulate Network Blackout & Buffer")
+        page.evaluate("() => window.showcase.toggleNetworkSimulation()")
+        page.wait_for_timeout(2500)
+
+        print("     Testing: Flush & Replay Buffered Mutations")
+        page.evaluate("() => window.showcase.flushOfflineQueueUI()")
+        page.wait_for_timeout(2500)
+
+        # ----------------------------------------------------
+        # Domain 9: Standalone Kiosk Player HUD
+        # ----------------------------------------------------
+        print("  -> Domain 9: Standalone Kiosk Player HUD")
+        page.evaluate("() => { window.showcase.switchTab('kiosk'); window.showcase.setStageBanner('Domain 9: Standalone Kiosk Lock-Task Player & Subtitles'); }")
+        page.wait_for_timeout(2500)
+
+        print("     Testing: Toggle Spatial Subtitle Track")
+        page.evaluate("() => window.showcase.toggleKioskSubtitle()")
+        page.wait_for_timeout(2500)
+
+        # ----------------------------------------------------
+        # Domain 10: Standalone Offline Kiosk APK on Quest 3S
+        # ----------------------------------------------------
+        print("  -> Domain 10: Standalone Offline Kiosk APK on Quest 3S")
+        page.evaluate("() => { window.showcase.switchTab('kiosk'); window.showcase.setStageBanner('Hardware Test: Standalone Offline Kiosk APK (Meta Spatial SDK 360°)'); }")
         page.wait_for_timeout(1500)
 
         # Launch Standalone Kiosk Player
@@ -295,14 +321,16 @@ def main():
     keyframes = [
         ("4", f"{ARTIFACTS_DIR}/master_keyframe_01_control_center.png"),
         ("10", f"{ARTIFACTS_DIR}/master_keyframe_02_playback_test.png"),
-        ("16", f"{ARTIFACTS_DIR}/master_keyframe_03_floormap.png"),
-        ("22", f"{ARTIFACTS_DIR}/master_keyframe_04_devices_pair.png"),
-        ("27", f"{ARTIFACTS_DIR}/master_keyframe_05_schedule.png"),
-        ("32", f"{ARTIFACTS_DIR}/master_keyframe_06_booking.png"),
-        ("37", f"{ARTIFACTS_DIR}/master_keyframe_07_mobile_station.png"),
-        ("42", f"{ARTIFACTS_DIR}/master_keyframe_08_reports.png"),
-        ("47", f"{ARTIFACTS_DIR}/master_keyframe_09_vr_companion.png"),
-        ("54", f"{ARTIFACTS_DIR}/master_keyframe_10_kiosk_player.png"),
+        ("17", f"{ARTIFACTS_DIR}/master_keyframe_03_floormap.png"),
+        ("23", f"{ARTIFACTS_DIR}/master_keyframe_04_devices_pair.png"),
+        ("29", f"{ARTIFACTS_DIR}/master_keyframe_05_schedule.png"),
+        ("35", f"{ARTIFACTS_DIR}/master_keyframe_06_booking.png"),
+        ("41", f"{ARTIFACTS_DIR}/master_keyframe_07_mobile_station.png"),
+        ("47", f"{ARTIFACTS_DIR}/master_keyframe_08_reports.png"),
+        ("54", f"{ARTIFACTS_DIR}/master_keyframe_09_offline_resilience.png"),
+        ("62", f"{ARTIFACTS_DIR}/master_keyframe_10_kiosk_hud.png"),
+        ("68", f"{ARTIFACTS_DIR}/master_keyframe_11_vr_companion.png"),
+        ("73", f"{ARTIFACTS_DIR}/master_keyframe_12_kiosk_spatial_player.png"),
     ]
     for ss, path in keyframes:
         subprocess.run([

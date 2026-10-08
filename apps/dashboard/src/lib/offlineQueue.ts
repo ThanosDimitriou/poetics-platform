@@ -94,7 +94,9 @@ export function removeOfflineMutation(id: string): void {
 export function clearOfflineQueue(): void {
   try {
     localStorage.removeItem(QUEUE_STORAGE_KEY);
-  } catch {}
+  } catch (_err) {
+    // Ignore storage clear error in restricted/test environment
+  }
   window.dispatchEvent(new CustomEvent('poetics:offline_queue_changed', {
     detail: { count: 0 },
   }));
@@ -220,7 +222,9 @@ export function checkinPinOffline(pin: string, podId?: string): boolean {
 
   try {
     localStorage.setItem(PIN_CACHE_KEY, JSON.stringify(cache));
-  } catch {}
+  } catch (_err) {
+    // Ignore storage write error in restricted/test environment
+  }
 
   // Enqueue checkin mutation to synchronize when back online
   enqueueOfflineMutation('guest_checkin', key, {
