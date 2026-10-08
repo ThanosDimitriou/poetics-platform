@@ -1,4 +1,3 @@
-import jsPDF from 'jspdf';
 import { Pod, PodStatus } from '@/types/pod';
 
 interface FloorMapExportOptions {
@@ -188,10 +187,11 @@ export function exportFloorMapPng(opts: FloorMapExportOptions) {
   a.click();
 }
 
-export function exportFloorMapPdf(opts: FloorMapExportOptions) {
+export async function exportFloorMapPdf(opts: FloorMapExportOptions) {
   const canvas = renderToCanvas(opts);
   const imgData = canvas.toDataURL('image/png');
   const orientation = canvas.width >= canvas.height ? 'landscape' : 'portrait';
+  const { default: jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ orientation, unit: 'pt', format: 'a4' });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
