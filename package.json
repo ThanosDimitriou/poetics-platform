@@ -9,6 +9,12 @@
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
+    "verify": "./scripts/quality_gate.sh",
+    "gate": "./scripts/quality_gate.sh",
+    "gate:all": "./scripts/quality_gate.sh --android",
+    "check:conflicts": "./scripts/check_conflict_markers.sh",
+    "quest:status": "./scripts/quest_fleet.sh status",
+    "record:showcase": "python3 scripts/record_showcase.py",
     "contracts:test": "pnpm --filter @poetics/contracts test"
   }
 }
