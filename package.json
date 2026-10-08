@@ -14,7 +14,7 @@
     "gate:all": "./scripts/quality_gate.sh --android",
     "check:conflicts": "./scripts/check_conflict_markers.sh",
     "quest:status": "./scripts/quest_fleet.sh status",
-    "record:showcase": "python3 scripts/record_showcase.py",
+    "record:showcase": "uv run --with playwright python3 scripts/record_showcase.py",
     "contracts:test": "pnpm --filter @poetics/contracts test"
   }
 }

@@ -228,5 +228,29 @@ def main():
     subprocess.run(ffmpeg_cmd, check=True)
     print("Master video created successfully!")
 
+    print("=== Step 7: Generating Keyframes & Animated WebP for Inspection ===")
+    keyframe_times = [
+        ("3", f"{ARTIFACTS_DIR}/showcase_keyframe_01_lobby.png"),
+        ("12", f"{ARTIFACTS_DIR}/showcase_keyframe_02_playing.png"),
+        ("22", f"{ARTIFACTS_DIR}/showcase_keyframe_03_paused.png"),
+        ("32", f"{ARTIFACTS_DIR}/showcase_keyframe_04_teardown.png"),
+    ]
+    for ss, path in keyframe_times:
+        subprocess.run([
+            "/opt/homebrew/bin/ffmpeg", "-y", "-ss", ss, "-i", final_output,
+            "-vframes", "1", "-q:v", "2", path
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"  ✓ Keyframe saved: {path}")
+
+    # Generate animated WebP for markdown PR reviews & visual verification
+    webp_output = f"{ARTIFACTS_DIR}/poetics_system_showcase.webp"
+    subprocess.run([
+        "/opt/homebrew/bin/ffmpeg", "-y", "-i", final_output,
+        "-vf", "fps=4,scale=720:-1:flags=lanczos",
+        "-loop", "0", webp_output
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"  ✓ Animated WebP saved: {webp_output}")
+
 if __name__ == "__main__":
     main()
+
