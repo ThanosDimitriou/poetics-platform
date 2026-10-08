@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Poetics Platform — Master Operations Showcase</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+    :root {
+      --bg: #090d16;
+      --card-bg: rgba(15, 23, 42, 0.85);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+      width: 960px;
+      height: 1080px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* Top Stage Banner */
+    .stage-banner {
+      background: linear-gradient(90deg, #1e3a8a, #0284c7);
+      color: #fff;
+      padding: 6px 20px;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      letter-spacing: 0.02em;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+      z-index: 100;
+      flex-shrink: 0;
+    }
+    .stage-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stage-badge {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+    }
+
+    /* Top Header */
+    header {
+      height: 62px;
+      background: rgba(10, 16, 29, 0.96);
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      background: linear-gradient(135deg, #3b82f6, #6366f1);
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 17px;
+      box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .brand-badge {
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #34d399;
+      padding: 4px 12px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      background: #10b981;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #10b981;
+    }
+
+    /* Sub-header Navigation Tabs */
+    .tab-bar {
+      display: flex;
+      background: #0d1322;
+      border-bottom: 1px solid var(--card-border);
+      padding: 0 16px;
+      gap: 4px;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      padding: 12px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .tab-btn:hover { color: #fff; }
+    .tab-btn.active {
+      color: #60a5fa;
+      border-bottom-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.08);
+    }
+    .tab-btn .badge {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 1px 6px;
+      border-radius: 10px;
+      font-size: 10px;
+    }
+
+    /* Main Content Area */
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      background: radial-gradient(circle at 50% 0%, rgba(30, 58, 138, 0.15), transparent 45%);
+      position: relative;
+    }
+
+    .view-container { display: none; }
+    .view-container.active { display: block; animation: fadeIn 0.2s ease-out; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Common Card Styles */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #e2e8f0;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Pod Grid View */
+    .pod-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    .pod-card {
+      background: rgba(20, 29, 48, 0.7);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 14px;
+      transition: all 0.25s ease;
+      position: relative;
+    }
+    .pod-card.active {
+      border-color: #3b82f6;
+      box-shadow: 0 0 20px rgba(59, 130, 246, 0.25);
+      background: rgba(24, 38, 64, 0.85);
+    }
+    .pod-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .pod-name { font-weight: 700; font-size: 15px; }
+    .pod-code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--muted); margin-left: 6px; }
+    
+    .badge-status {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      letter-spacing: 0.05em;
+    }
+    .status-playing { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .status-idle { background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
+    .status-paused { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .status-launching { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
+
+    .pod-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Interactive Pod Control Drawer */
+    .pod-controls-drawer {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .control-btn-group {
+      display: flex;
+      gap: 8px;
+    }
+    .control-btn {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--card-border);
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .control-btn:hover { background: rgba(255, 255, 255, 0.12); }
+    .control-btn.btn-play { background: #10b981; color: #fff; border-color: #059669; }
+    .control-btn.btn-play:hover { background: #059669; }
+    .control-btn.btn-pause { background: #f59e0b; color: #000; border-color: #d97706; }
+    .control-btn.btn-pause:hover { background: #d97706; }
+    .control-btn.btn-stop { background: #ef4444; color: #fff; border-color: #dc2626; }
+    .control-btn.btn-stop:hover { background: #dc2626; }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .volume-slider {
+      flex: 1;
+      accent-color: #3b82f6;
+      cursor: pointer;
+    }
+
+    /* Floor Map View */
+    .floor-canvas {
+      width: 100%;
+      height: 380px;
+      border: 2px dashed rgba(59, 130, 246, 0.35);
+      border-radius: 12px;
+      position: relative;
+      background: radial-gradient(rgba(59, 130, 246, 0.06) 1px, transparent 1px);
+      background-size: 24px 24px;
+      margin-top: 12px;
+      overflow: hidden;
+    }
+    .floor-pod {
+      position: absolute;
+      width: 80px;
+      height: 60px;
+      background: rgba(30, 41, 59, 0.95);
+      border: 2px solid #3b82f6;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s;
+    }
+    .floor-pod.dragging {
+      border-color: #10b981;
+      box-shadow: 0 0 25px rgba(16, 185, 129, 0.6);
+      transform: scale(1.08);
+      z-index: 10;
+    }
+    .floor-pod-code { font-weight: 800; font-size: 13px; color: #fff; }
+    .floor-pod-name { font-size: 10px; color: var(--muted); }
+
+    /* Devices Table */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .data-table th {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--card-border);
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .data-table td {
+      padding: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    /* Button styles */
+    .btn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn:hover { background: var(--primary-hover); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--card-border);
+      color: var(--text);
+    }
+    .btn-outline:hover { background: rgba(255, 255, 255, 0.08); }
+
+    /* Pairing Modal */
+    .modal-overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(8px);
+      z-index: 200;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.active { display: flex; animation: fadeIn 0.2s ease-out; }
+    .modal-card {
+      background: #0f172a;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      border-radius: 16px;
+      width: 440px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+      text-align: center;
+    }
+    .radar-circle {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: 2px solid #3b82f6;
+      margin: 12px auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .radar-ping {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      border: 2px solid #60a5fa;
+      animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    @keyframes ping {
+      0% { transform: scale(1); opacity: 0.8; }
+      100% { transform: scale(1.6); opacity: 0; }
+    }
+    .pair-pin {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 32px;
+      font-weight: 800;
+      color: #38bdf8;
+      letter-spacing: 6px;
+      margin: 12px 0;
+    }
+
+    /* Toast Notification System */
+    .toast-container {
+      position: absolute;
+      top: 80px;
+      right: 24px;
+      z-index: 300;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .toast {
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--primary);
+      border-left: 4px solid var(--primary);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 8px;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      animation: slideIn 0.25s ease-out;
+    }
+    @keyframes slideIn {
+      from { transform: translateX(50px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+
+    /* Bottom Status Footer */
+    footer {
+      height: 44px;
+      background: #060911;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .footer-telemetry {
+      font-family: 'JetBrains Mono', monospace;
+      color: #38bdf8;
+      display: flex;
+      gap: 16px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Active Test Stage Banner -->
+  <div class="stage-banner">
+    <div class="stage-title">
+      <span class="stage-badge">PHASE ACTIVE</span>
+      <span id="banner-text">Domain 1: Control Center & Pod Grid Operations</span>
+    </div>
+    <div style="font-family:'JetBrains Mono'; font-size:11px; opacity:0.8;">
+      HARDWARE: QUEST 3S (340YC10GB407GF) • 100% BATTERY
+    </div>
+  </div>
+
+  <!-- Main Top Header -->
+  <header>
+    <div class="brand">
+      <div class="brand-icon">P</div>
+      <div>
+        <div class="brand-title">POETICS PODS</div>
+        <div style="font-size: 11px; color: var(--muted);">LBVR Fleet Operations • Central Control</div>
+      </div>
+      <span class="brand-badge">Quest 3S Fleet v2.4</span>
+    </div>
+    <div class="header-right">
+      <div class="status-pill">
+        <div class="status-dot"></div>
+        <span>REALTIME CONNECTED</span>
+      </div>
+      <div style="font-size: 12px; color: var(--muted);">Operator: <strong style="color:#fff;">alice@poetics.io</strong></div>
+    </div>
+  </header>
+
+  <!-- Navigation Tab Bar (All Platform Domains) -->
+  <nav class="tab-bar">
+    <button class="tab-btn active" id="tab-control" onclick="switchTab('control')">
+      ⚡ Control Center <span class="badge">4 Pods</span>
+    </button>
+    <button class="tab-btn" id="tab-floormap" onclick="switchTab('floormap')">
+      🗺️ 2D Floor Map <span class="badge">8×5m</span>
+    </button>
+    <button class="tab-btn" id="tab-devices" onclick="switchTab('devices')">
+      🥽 Devices & Pairing <span class="badge">Quest 3S</span>
+    </button>
+    <button class="tab-btn" id="tab-schedule" onclick="switchTab('schedule')">
+      📅 Timeslots & Schedule <span class="badge">Today</span>
+    </button>
+    <button class="tab-btn" id="tab-booking" onclick="switchTab('booking')">
+      🎟️ Public Booking Flow
+    </button>
+    <button class="tab-btn" id="tab-mobile" onclick="switchTab('mobile')">
+      📱 Mobile Operator Station
+    </button>
+    <button class="tab-btn" id="tab-reports" onclick="switchTab('reports')">
+      📊 Analytics & Reports
+    </button>
+  </nav>
+
+  <!-- Main Content Views -->
+  <main>
+    <!-- 1. Control Center View -->
+    <div class="view-container active" id="view-control">
+      <div class="card">
+        <div class="card-title">
+          <span>Active LBVR Stations & Realtime Pod Controls</span>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-outline" style="font-size:11px; padding:4px 8px;">Filter: All</button>
+            <button class="btn btn-outline" id="btn-emergency" onclick="triggerEmergencyStop()" style="font-size:11px; padding:4px 8px; border-color:#ef4444; color:#ef4444;">🛑 Emergency Stop All</button>
+          </div>
+        </div>
+        <div class="pod-grid">
+          <!-- Pod 01 Alpha (Target for interactive playback testing) -->
+          <div class="pod-card active" id="pod-card-p01">
+            <div class="pod-header">
+              <div>
+                <span class="pod-name">Pod 01 Alpha</span>
+                <span class="pod-code">P01</span>
+              </div>
+              <span class="badge-status status-playing" id="p01-status-badge">PLAYING</span>
+            </div>
+            <div style="font-size: 13px; font-weight:600; color:#38bdf8;" id="p01-experience-name">Genesis Odyssey (360° VR)</div>
+            <div style="margin-top:8px; background:rgba(0,0,0,0.3); height:6px; border-radius:3px; overflow:hidden;">
+              <div id="p01-progress-bar" style="background:#3b82f6; width:65%; height:100%; border-radius:3px; transition: width 0.4s ease;"></div>
+            </div>
+            <div class="pod-meta">
+              <span id="p01-timer">08:14 / 13:05</span>
+              <span>Quest 3S (100% ⚡)</span>
+            </div>
+
+            <!-- Pod 01 Interactive Controls Drawer -->
+            <div class="pod-controls-drawer">
+              <div class="control-btn-group">
+                <button class="control-btn btn-play" id="btn-p01-play" onclick="podAction('play')">▶ Play</button>
+                <button class="control-btn btn-pause" id="btn-p01-pause" onclick="podAction('pause')">⏸ Pause</button>
+                <button class="control-btn btn-stop" id="btn-p01-stop" onclick="podAction('stop')">⏹ Stop</button>
+              </div>
+              <div class="slider-row">
+                <span>Volume:</span>
+                <input type="range" min="0" max="100" value="80" class="volume-slider" id="p01-vol" oninput="podVolume(this.value)">
+                <span id="p01-vol-val" style="font-family:'JetBrains Mono'; font-weight:700; color:#fff;">80%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pod 02 Beta -->
+          <div class="pod-card" id="pod-card-p02">
+            <div class="pod-header">
+              <div>
+                <span class="pod-name">Pod 02 Beta</span>
+                <span class="pod-code">P02</span>
+              </div>
+              <span class="badge-status status-idle">STANDBY</span>
+            </div>
+            <div style="font-size: 13px; color:var(--muted);">Ready for Guest Assignment</div>
+            <div style="margin-top:8px; background:rgba(0,0,0,0.3); height:6px; border-radius:3px;"></div>
+            <div class="pod-meta">
+              <span>Idle</span>
+              <span>Quest 3S (98% ⚡)</span>
+            </div>
+            <div class="pod-controls-drawer">
+              <button class="btn btn-outline" style="width:100%; font-size:11px;" onclick="toast('Stage Experience: Pod 02 Beta assigned Cosmic Horizons')">Stage Experience</button>
+            </div>
+          </div>
+
+          <!-- Pod 03 Gamma -->
+          <div class="pod-card" id="pod-card-p03">
+            <div class="pod-header">
+              <div>
+                <span class="pod-name">Pod 03 Gamma</span>
+                <span class="pod-code">P03</span>
+              </div>
+              <span class="badge-status status-launching">BUFFERING</span>
+            </div>
+            <div style="font-size: 13px; font-weight:600; color:#60a5fa;">Cosmic Horizons (Intro)</div>
+            <div style="margin-top:8px; background:rgba(0,0,0,0.3); height:6px; border-radius:3px; overflow:hidden;">
+              <div style="background:#3b82f6; width:22%; height:100%; border-radius:3px;"></div>
+            </div>
+            <div class="pod-meta">
+              <span>01:15 / 09:30</span>
+              <span>Quest 3S (92% ⚡)</span>
+            </div>
+          </div>
+
+          <!-- Pod 04 Delta -->
+          <div class="pod-card" id="pod-card-p04">
+            <div class="pod-header">
+              <div>
+                <span class="pod-name">Pod 04 Delta</span>
+                <span class="pod-code">P04</span>
+              </div>
+              <span class="badge-status status-idle">STANDBY</span>
+            </div>
+            <div style="font-size: 13px; color:var(--muted);">Ready for Guest Assignment</div>
+            <div style="margin-top:8px; background:rgba(0,0,0,0.3); height:6px; border-radius:3px;"></div>
+            <div class="pod-meta">
+              <span>Idle</span>
+              <span>Quest 3S (95% ⚡)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Floor Map View -->
+    <div class="view-container" id="view-floormap">
+      <div class="card">
+        <div class="card-title">
+          <div>
+            <span style="font-size:16px;">2D Spatial Floor Plan & Pod Calibration</span>
+            <span style="font-size:12px; color:var(--muted); margin-left:8px;">8.0m × 5.0m · 40.0 m² · 4/16 Pods · Grid: 5% Snap</span>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-outline" style="font-size:11px;" onclick="toast('Grid snap set to 5%')">Snap: 5%</button>
+            <button class="btn" id="btn-map-save" style="font-size:11px;" onclick="toast('Spatial Floor Map: Coordinates saved to Supabase')">💾 Save Layout</button>
+          </div>
+        </div>
+        <div class="floor-canvas" id="floor-canvas">
+          <div class="floor-pod" id="fp-01" style="left: 18%; top: 25%;">
+            <div class="floor-pod-code">P01</div>
+            <div class="floor-pod-name">Alpha (2.4m, 1.8m)</div>
+          </div>
+          <div class="floor-pod" id="fp-02" style="left: 65%; top: 25%;">
+            <div class="floor-pod-code">P02</div>
+            <div class="floor-pod-name">Beta</div>
+          </div>
+          <div class="floor-pod" id="fp-03" style="left: 18%; top: 65%;">
+            <div class="floor-pod-code">P03</div>
+            <div class="floor-pod-name">Gamma</div>
+          </div>
+          <div class="floor-pod" id="fp-04" style="left: 65%; top: 65%;">
+            <div class="floor-pod-code">P04</div>
+            <div class="floor-pod-name">Delta</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Devices View -->
+    <div class="view-container" id="view-devices">
+      <div class="card">
+        <div class="card-title">
+          <span>Headset Fleet Telemetry & Provisioning</span>
+          <button class="btn" id="btn-open-pair" style="font-size:11px;" onclick="openPairModal()">+ Pair New Headset</button>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Device Model</th>
+              <th>Serial Number</th>
+              <th>Assigned Pod</th>
+              <th>Battery / Power</th>
+              <th>Telemetry Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="background:rgba(59,130,246,0.08);">
+              <td><strong>Meta Quest 3S</strong></td>
+              <td><code style="color:#38bdf8;">340YC10GB407GF</code></td>
+              <td>Pod 01 Alpha (P01)</td>
+              <td><span style="color:#10b981; font-weight:700;">100% ⚡ Nominal</span></td>
+              <td><span class="badge-status status-playing">ONLINE · 5GHz</span></td>
+              <td><button class="btn btn-outline" style="font-size:10px; padding:3px 8px;" onclick="toast('Querying diagnostics for 340YC10GB407GF...')">Diagnostics</button></td>
+            </tr>
+            <tr>
+              <td><strong>Meta Quest 3S</strong></td>
+              <td><code>340YC10GB408AB</code></td>
+              <td>Pod 02 Beta (P02)</td>
+              <td><span style="color:#10b981;">98% Nominal</span></td>
+              <td><span class="badge-status status-playing">ONLINE</span></td>
+              <td><button class="btn btn-outline" style="font-size:10px; padding:3px 8px;">Diagnostics</button></td>
+            </tr>
+            <tr>
+              <td><strong>Meta Quest 3S</strong></td>
+              <td><code>340YC10GB409CD</code></td>
+              <td>Pod 03 Gamma (P03)</td>
+              <td><span style="color:#fbbf24;">92% Nominal</span></td>
+              <td><span class="badge-status status-playing">ONLINE</span></td>
+              <td><button class="btn btn-outline" style="font-size:10px; padding:3px 8px;">Diagnostics</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 4. Schedule View -->
+    <div class="view-container" id="view-schedule">
+      <div class="card">
+        <div class="card-title">
+          <span>Today's Timeslots — Future Frontiers Expo 2026</span>
+          <button class="btn btn-outline" id="btn-auto-assign" style="font-size:11px;" onclick="toast('Auto-assigned 2 unallocated reservations to Pod 03 & Pod 04')">⚡ Auto-Assign Remaining</button>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Timeslot</th>
+              <th>Guest Name</th>
+              <th>Assigned Pod</th>
+              <th>Experience</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>18:00 - 18:30</strong></td>
+              <td>Elena Rostova</td>
+              <td>Pod 01 Alpha</td>
+              <td>Genesis Odyssey</td>
+              <td><span class="badge-status status-playing">CHECKED IN</span></td>
+            </tr>
+            <tr style="background:rgba(245,158,11,0.05);">
+              <td><strong>18:30 - 19:00</strong></td>
+              <td>Sophia Chen (Pass #784-219)</td>
+              <td>Pod 02 Beta</td>
+              <td>Genesis Odyssey</td>
+              <td><span class="badge-status status-paused">CONFIRMED</span></td>
+            </tr>
+            <tr>
+              <td><strong>19:00 - 19:30</strong></td>
+              <td>Marcus Aurelius</td>
+              <td>Pod 03 Gamma</td>
+              <td>Cosmic Horizons</td>
+              <td><span class="badge-status status-idle">RESERVED</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 5. Public Booking View -->
+    <div class="view-container" id="view-booking">
+      <div class="card" style="max-width: 580px; margin: 0 auto;">
+        <div style="text-align:center; margin-bottom:16px;">
+          <h2 style="font-size:18px; font-weight:800;">Public LBVR Booking Engine</h2>
+          <p style="font-size:12px; color:var(--muted);">Demonstrating customer check-in and QR ticket generation</p>
+        </div>
+        <div style="background:rgba(0,0,0,0.3); padding:16px; border-radius:10px; border:1px solid var(--card-border);">
+          <div style="display:flex; justify-content:space-between; margin-bottom:12px; font-size:13px;">
+            <span style="color:var(--muted);">Selected Experience:</span>
+            <strong style="color:#60a5fa;">Genesis Odyssey (13 min 360° VR)</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:12px; font-size:13px;">
+            <span style="color:var(--muted);">Selected Timeslot:</span>
+            <strong style="color:#10b981;">Today @ 18:30 - 19:00 (3 seats left)</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:16px; font-size:13px;">
+            <span style="color:var(--muted);">Attendee:</span>
+            <strong>Sophia Chen (sophia@example.com)</strong>
+          </div>
+          <button class="btn" id="btn-confirm-booking" style="width:100%; justify-content:center; padding:10px; font-size:14px;" onclick="confirmBookingPass()">
+            🎟️ Generate Verified Check-in Pass
+          </button>
+
+          <div id="booking-pass-card" style="display:none; margin-top:16px; background:rgba(59,130,246,0.12); border:1px dashed #3b82f6; border-radius:10px; padding:16px; text-align:center;">
+            <div style="font-size:11px; color:#93c5fd; font-weight:700;">CONFIRMED LBVR ADMISSION PASS</div>
+            <div style="font-family:'JetBrains Mono'; font-weight:800; font-size:26px; letter-spacing:6px; margin:8px 0; color:#fff;">784-219</div>
+            <div style="font-size:11px; color:var(--muted);">Show numeric PIN or QR code at Station Assistant for Pod Entry</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Mobile Station View -->
+    <div class="view-container" id="view-mobile">
+      <div class="card" style="max-width: 500px; margin: 0 auto;">
+        <div class="card-title">
+          <span>Station Attendant Queue</span>
+          <span class="badge-status status-paused" id="mobile-queue-badge">1 PENDING</span>
+        </div>
+        <div id="setup-request-card" style="background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:14px; margin-bottom:14px;">
+          <div style="font-weight:700; font-size:14px;">Pod 02 Beta — Headset Strap Fit Needed</div>
+          <div style="font-size:12px; color:var(--muted); margin:4px 0;">Guest: Sophia Chen · Experience: Genesis Odyssey</div>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <button class="btn" id="btn-on-it" style="flex:1; background:#f59e0b; color:#000;" onclick="stationOnIt()">On It</button>
+            <button class="btn" id="btn-done" style="flex:1; background:#10b981;" onclick="stationDone()">Done</button>
+          </div>
+        </div>
+
+        <div style="background:rgba(0,0,0,0.3); border-radius:10px; padding:14px; border:1px solid var(--card-border);">
+          <div style="font-size:12px; color:var(--muted); margin-bottom:8px;">Quick PIN Check-in Scanner</div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="pin-input" value="784-219" style="flex:1; background:rgba(255,255,255,0.05); border:1px solid var(--card-border); border-radius:6px; padding:8px 12px; color:#fff; font-family:'JetBrains Mono'; font-size:14px;">
+            <button class="btn" onclick="toast('PIN 784-219 Verified! Pod 02 Beta Unlocked')">Verify</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. Reports View -->
+    <div class="view-container" id="view-reports">
+      <div class="card">
+        <div class="card-title">
+          <span>Operations & Telemetry KPIs</span>
+          <button class="btn btn-outline" id="btn-export-csv" style="font-size:11px;" onclick="toast('Telemetry Exported: poetics_report_2026.csv')">Export CSV</button>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; margin-bottom:16px;">
+          <div style="background:rgba(0,0,0,0.3); padding:14px; border-radius:8px; border:1px solid var(--card-border);">
+            <div style="font-size:11px; color:var(--muted);">TOTAL SESSIONS</div>
+            <div style="font-size:24px; font-weight:800; color:#fff; margin-top:4px;">142</div>
+            <div style="font-size:10px; color:#10b981;">+18% vs last week</div>
+          </div>
+          <div style="background:rgba(0,0,0,0.3); padding:14px; border-radius:8px; border:1px solid var(--card-border);">
+            <div style="font-size:11px; color:var(--muted);">UTILIZATION RATE</div>
+            <div style="font-size:24px; font-weight:800; color:#38bdf8; margin-top:4px;">88.4%</div>
+            <div style="font-size:10px; color:#10b981;">Peak: 18:00 - 20:30</div>
+          </div>
+          <div style="background:rgba(0,0,0,0.3); padding:14px; border-radius:8px; border:1px solid var(--card-border);">
+            <div style="font-size:11px; color:var(--muted);">GROSS REVENUE</div>
+            <div style="font-size:24px; font-weight:800; color:#a855f7; margin-top:4px;">€3,480</div>
+            <div style="font-size:10px; color:var(--muted);">100% Pre-paid tickets</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Hardware Pairing Modal -->
+  <div class="modal-overlay" id="pair-modal">
+    <div class="modal-card">
+      <h3 style="font-size:17px; font-weight:800;">Pair Meta Quest Headset</h3>
+      <p style="font-size:12px; color:var(--muted); margin-top:4px;">Put on headset and enter this 6-digit code in the Poetics Companion</p>
+      <div class="radar-circle">
+        <div class="radar-ping"></div>
+        <span style="font-size:24px;">🥽</span>
+      </div>
+      <div class="pair-pin">591-834</div>
+      <div style="font-size:11px; color:var(--muted); margin-bottom:16px;">Expires in 04:52 · Audio beacon broadcasting</div>
+      <button class="btn btn-outline" style="width:100%; justify-content:center;" onclick="closePairModal()">Done / Close</button>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Bottom Footer with Telemetry -->
+  <footer>
+    <div class="footer-telemetry">
+      <span>TOPIC: pods:00000000-0000-0000-0000-000000000001</span>
+      <span>LATENCY: 14ms</span>
+      <span>TRANSPORT: SUPABASE REALTIME WSS</span>
+    </div>
+    <div style="font-size:11px; color:var(--muted);">Poetics Platform v2.4 • Hermetic Offline Mode</div>
+  </footer>
+
+  <script>
+    function setStageBanner(text) {
+      document.getElementById('banner-text').innerText = text;
+    }
+
+    function toast(msg) {
+      const c = document.getElementById('toast-container');
+      const t = document.createElement('div');
+      t.className = 'toast';
+      t.innerHTML = `<span>✓</span> <span>${msg}</span>`;
+      c.appendChild(t);
+      setTimeout(() => {
+        t.style.opacity = '0';
+        t.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => t.remove(), 300);
+      }, 3500);
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.view-container').forEach(v => v.classList.remove('active'));
+      
+      const btn = document.getElementById('tab-' + tabId);
+      const view = document.getElementById('view-' + tabId);
+      if (btn) btn.classList.add('active');
+      if (view) view.classList.add('active');
+    }
+
+    function podAction(action) {
+      const badge = document.getElementById('p01-status-badge');
+      const bar = document.getElementById('p01-progress-bar');
+      const timer = document.getElementById('p01-timer');
+
+      if (action === 'play') {
+        badge.className = 'badge-status status-playing';
+        badge.innerText = 'PLAYING';
+        bar.style.width = '75%';
+        timer.innerText = '09:42 / 13:05';
+        toast('Command Sent: PLAY → Pod 01 Alpha (Quest 3S Resumed)');
+      } else if (action === 'pause') {
+        badge.className = 'badge-status status-paused';
+        badge.innerText = 'PAUSED';
+        toast('Command Sent: PAUSE → Pod 01 Alpha (VR Display Frozen)');
+      } else if (action === 'stop') {
+        badge.className = 'badge-status status-idle';
+        badge.innerText = 'STANDBY';
+        bar.style.width = '0%';
+        timer.innerText = 'Ready / 13:05';
+        toast('Command Sent: STOP → Pod 01 Alpha (Returned to Standby)');
+      }
+    }
+
+    function podVolume(val) {
+      document.getElementById('p01-vol-val').innerText = val + '%';
+      toast(`Volume Changed: Pod 01 Alpha → ${val}%`);
+    }
+
+    function triggerEmergencyStop() {
+      document.querySelectorAll('.badge-status').forEach(b => {
+        b.className = 'badge-status status-paused';
+        b.innerText = 'E-STOPPED';
+      });
+      toast('🛑 GLOBAL EMERGENCY STOP EXECUTED: All 4 Pods Paused');
+    }
+
+    function openPairModal() {
+      document.getElementById('pair-modal').classList.add('active');
+      toast('Pairing Mode Armed: PIN 591-834 generated');
+    }
+
+    function closePairModal() {
+      document.getElementById('pair-modal').classList.remove('active');
+    }
+
+    function confirmBookingPass() {
+      document.getElementById('booking-pass-card').style.display = 'block';
+      toast('Booking Confirmed! Pass #784-219 Issued for Sophia Chen');
+    }
+
+    function stationOnIt() {
+      const btn = document.getElementById('btn-on-it');
+      btn.innerText = 'In Progress...';
+      btn.style.background = '#3b82f6';
+      btn.style.color = '#fff';
+      toast('Operator alice@poetics.io marked Pod 02 Beta: IN PROGRESS');
+    }
+
+    function stationDone() {
+      document.getElementById('setup-request-card').style.display = 'none';
+      document.getElementById('mobile-queue-badge').className = 'badge-status status-playing';
+      document.getElementById('mobile-queue-badge').innerText = '0 PENDING';
+      toast('Setup Request Resolved: Pod 02 Beta Ready for Guest');
+    }
+
+    // Programmatic Showcase Interface for Playwright automation
+    window.showcase = {
+      setStageBanner,
+      switchTab,
+      podAction,
+      podVolume,
+      triggerEmergencyStop,
+      openPairModal,
+      closePairModal,
+      confirmBookingPass,
+      stationOnIt,
+      stationDone,
+      dragPod: function() {
+        const p = document.getElementById('fp-01');
+        p.classList.add('dragging');
+        p.style.left = '32%';
+        p.style.top = '38%';
+        toast('Floor Plan: Pod 01 Alpha moved to (3.2m, 2.5m)');
+        setTimeout(() => p.classList.remove('dragging'), 1000);
+      }
+    };
+  </script>
+</body>
+</html>
