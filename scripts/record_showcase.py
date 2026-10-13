@@ -17,7 +17,10 @@ from playwright.sync_api import sync_playwright
 
 DEVICE_SERIAL = "340YC10GB407GF"
 TMP_DIR = "/tmp/poetics_showcase"
-ARTIFACTS_DIR = "/Users/iliaschrysovergis/.gemini/antigravity-ide/brain/e2e50c54-2fa3-4aff-9d1e-60120a1abf5e"
+ARTIFACTS_DIR = os.environ.get(
+    "ARTIFACTS_DIR",
+    "/Users/iliaschrysovergis/.gemini/antigravity-ide/brain/2efe41c7-05d4-4d03-8f07-85812f1643ed"
+)
 HUD_HTML = "/Volumes/externalMac/GitLab/poetics-platform/scripts/telemetry_hud.html"
 HEADER_HTML = "/Volumes/externalMac/GitLab/poetics-platform/scripts/quest_header.html"
 
@@ -244,12 +247,22 @@ def main():
 
     # Generate animated WebP for markdown PR reviews & visual verification
     webp_output = f"{ARTIFACTS_DIR}/poetics_system_showcase.webp"
+    frames_dir = f"{TMP_DIR}/frames"
+    os.makedirs(frames_dir, exist_ok=True)
     subprocess.run([
         "/opt/homebrew/bin/ffmpeg", "-y", "-i", final_output,
-        "-vf", "fps=4,scale=720:-1:flags=lanczos",
-        "-loop", "0", webp_output
+        "-vf", "fps=3,scale=720:-1:flags=lanczos",
+        f"{frames_dir}/frame_%04d.png"
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"  ✓ Animated WebP saved: {webp_output}")
+    import glob
+    frames = sorted(glob.glob(f"{frames_dir}/frame_*.png"))
+    if frames and os.path.exists("/opt/homebrew/bin/img2webp"):
+        img2webp_cmd = ["/opt/homebrew/bin/img2webp", "-loop", "0", "-lossy", "-q", "75"]
+        for fr in frames:
+            img2webp_cmd.extend(["-d", "333", fr])
+        img2webp_cmd.extend(["-o", webp_output])
+        subprocess.run(img2webp_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"  ✓ Animated WebP saved: {webp_output}")
 
 if __name__ == "__main__":
     main()
