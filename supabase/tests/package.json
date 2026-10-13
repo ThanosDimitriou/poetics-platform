@@ -1,0 +1,13 @@
+{
+  "name": "poetics-booking-backend-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:schema": "node --test schema-*.test.mjs",
+    "test:sql": "node --test booking-sql.test.mjs scheduling-sql.test.mjs pairing-security.test.mjs",
+    "test:handlers": "deno test --no-config --no-lock --cached-only ../functions/book-slot/booking-backend.test.ts ../functions/checkin-booking/handler.test.ts ../functions/device-ack-command/handler.test.ts ../functions/device-heartbeat/kiosk.test.ts ../functions/device-heartbeat/pending-commands.test.ts ../functions/device-heartbeat/validation.test.ts ../functions/device-heartbeat/handler.test.ts ../functions/pair-device/handler.test.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.9"
+  }
+}

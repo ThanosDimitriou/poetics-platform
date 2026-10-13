@@ -12,9 +12,39 @@ on:
 jobs:
   supabase:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-password
+          POSTGRES_DB: poetics_test_booking
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix supabase/tests --ignore-scripts
+      - name: Hermetic Edge Function tests
+        run: npm --prefix supabase/tests run test:handlers
+      - name: PostgreSQL transaction tests (WASM)
+        run: npm --prefix supabase/tests run test:sql
+      - name: Full schema and tenant-isolation regressions
+        run: npm --prefix supabase/tests run test:schema
+      - name: Native independent-connection contention tests
+        env:
+          POSTGRES_TEST_URL: postgresql://postgres:local-test-password@127.0.0.1:5432/poetics_test_booking
+        run: python3 supabase/tests/booking-races.py
       - run: supabase --version
       - run: test -f supabase/config.toml
       - run: ls supabase/migrations/*.sql
