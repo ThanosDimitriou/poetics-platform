@@ -1,15 +1,17 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useOrganizationId } from '@/hooks/useOrganization';
+import { commandHint } from '@/lib/commandHint';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 /**
  * Dashboard-side consumer of the private `pods:{organization_id}` Realtime channel
  * defined in docs/headset-realtime-spec.md.
  *
- * This is the *fast path* only. Presence gives instant online/offline, broadcast
- * `telemetry` gives sub-200ms playback/battery, and `sendCommand` pushes
- * launch/stop/pause to a headset without waiting for its heartbeat poll.
+ * This is the control fast path only. Presence provides prompt online/offline
+ * hints and command notifications trigger an authenticated durable poll. The
+ * telemetry listener is retained for compatibility; hardened devices use HTTP
+ * telemetry because device broadcasts on this shared topic are prohibited.
  *
  * The DB heartbeat + postgres_changes path (usePodDevices) stays authoritative —
  * if no device has joined the channel yet, everything here is simply empty and
@@ -389,24 +391,25 @@ function release() {
 }
 
 /**
- * Push a command to a headset over the live channel for instant delivery.
+ * Notify a headset that a durable command is ready to poll.
  * Returns true if the broadcast was emitted (channel joined). The durable
- * `pod_device_commands` insert in deviceCommands.ts remains the fallback.
+ * `pod_device_commands` row remains the only executable payload. Shared-topic
+ * readers receive no guest names, filenames or other private command data.
  */
 export async function broadcastDeviceCommand(
   deviceId: string,
   commandId: string,
   command: string,
-  payload: Record<string, unknown>,
+  _payload: Record<string, unknown>,
 ): Promise<boolean> {
   if (!channel) return false;
   try {
-    await channel.send({
+    const result = await channel.send({
       type: 'broadcast',
-      event: 'command',
-      payload: { id: commandId, device_id: deviceId, command, payload },
+      event: 'command_hint',
+      payload: commandHint(deviceId, commandId, command),
     });
-    return true;
+    return result === 'ok';
   } catch {
     return false;
   }
@@ -465,4 +468,3 @@ export function usePodLiveChannel(enabled = true): PodLiveSnapshot {
 
   return store;
 }
-

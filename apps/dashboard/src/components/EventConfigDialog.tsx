@@ -44,6 +44,8 @@ import { CalendarIcon, Trash2, Euro, Copy, ListOrdered, Users, CreditCard, Monit
 import { ExperienceMultiSelect } from './ExperienceMultiSelect';
 import { PodMultiSelect } from './PodMultiSelect';
 import { EventDialogSection } from './EventDialogSection';
+import { EventTimeZoneField } from './EventTimeZoneField';
+import { normalizeEventTimeZone } from '@/lib/eventTimeZone';
 import { cn } from '@/lib/utils';
 
 interface EventConfigDialogProps {
@@ -81,6 +83,7 @@ export function EventConfigDialog({
   const [eventDate, setEventDate] = useState<Date | undefined>(new Date());
   const [startTime, setStartTime] = useState('18:00');
   const [endTime, setEndTime] = useState('23:00');
+  const [timeZone, setTimeZone] = useState('');
   const [slotDuration, setSlotDuration] = useState('30');
   const [defaultPrice, setDefaultPrice] = useState('0');
   const [status, setStatus] = useState<string>('upcoming');
@@ -105,6 +108,7 @@ export function EventConfigDialog({
       setEventDate(new Date(event.event_date));
       setStartTime(event.start_time);
       setEndTime(event.end_time);
+      setTimeZone(event.time_zone ?? '');
       setSlotDuration(event.slot_duration_minutes.toString());
       setDefaultPrice(event.default_ticket_price.toString());
       setStatus(event.status);
@@ -119,6 +123,7 @@ export function EventConfigDialog({
       setEventDate(today);
       setStartTime('18:00');
       setEndTime('23:00');
+      setTimeZone('');
       setSlotDuration('30');
       setDefaultPrice('0');
       setStatus('upcoming');
@@ -150,7 +155,8 @@ export function EventConfigDialog({
   const getSelectedPodIds = (): string[] => selectedPodIds;
 
   const handleSave = async () => {
-    if (!name.trim() || !eventDate || !startTime || !endTime) return;
+    const normalizedZone = normalizeEventTimeZone(timeZone);
+    if (!name.trim() || !eventDate || !startTime || !endTime || !normalizedZone) return;
     
     setSaving(true);
     const input: CreateEventInput = {
@@ -158,6 +164,7 @@ export function EventConfigDialog({
       event_date: format(eventDate, 'yyyy-MM-dd'),
       start_time: startTime,
       end_time: endTime,
+      time_zone: normalizedZone,
       slot_duration_minutes: parseInt(slotDuration, 10),
       default_ticket_price: parseFloat(defaultPrice) || 0,
       booking_mode: bookingMode,
@@ -262,6 +269,7 @@ export function EventConfigDialog({
 
           {/* ── Schedule ── */}
           <EventDialogSection title="Schedule" icon={<ListOrdered className="h-3.5 w-3.5" />}>
+            <EventTimeZoneField value={timeZone} onChange={setTimeZone} />
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="start-time" className="text-foreground">
@@ -482,7 +490,7 @@ export function EventConfigDialog({
                     Part of Series: {event.series_name}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Changes only affect this day. To edit all days, modify each separately.
+                    Changes here only affect this day. Use Set Series Time Zone in Events to update the venue zone for all days.
                   </p>
                 </div>
               )}
@@ -571,7 +579,7 @@ export function EventConfigDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={saving || !name.trim() || !eventDate}
+            disabled={saving || !name.trim() || !eventDate || !normalizeEventTimeZone(timeZone)}
             className="bg-primary text-primary-foreground hover:bg-primary/90"
           >
             {saving ? 'Saving...' : mode === 'create' ? 'Create Event' : 'Save Changes'}

@@ -86,10 +86,12 @@ export function useExperiences() {
   }, [experiences, queryClient, organizationId]);
 
   const updateExperience = useCallback(async (id: string, updates: Partial<ExperienceInput>) => {
+    if (!organizationId) throw new Error('Select an organization before editing experiences.');
     const { data, error } = await supabase
       .from('experiences')
       .update(updates)
       .eq('id', id)
+      .eq('organization_id', organizationId)
       .select()
       .single();
 
@@ -100,13 +102,15 @@ export function useExperiences() {
 
     queryClient.invalidateQueries({ queryKey: ['experiences'] });
     return data;
-  }, [queryClient]);
+  }, [queryClient, organizationId]);
 
   const deleteExperience = useCallback(async (id: string) => {
+    if (!organizationId) throw new Error('Select an organization before deleting experiences.');
     const { error } = await supabase
       .from('experiences')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .eq('organization_id', organizationId);
 
     if (error) {
       console.error('Error deleting experience:', error);
@@ -114,7 +118,7 @@ export function useExperiences() {
     }
 
     queryClient.invalidateQueries({ queryKey: ['experiences'] });
-  }, [queryClient]);
+  }, [queryClient, organizationId]);
 
   return {
     experiences,

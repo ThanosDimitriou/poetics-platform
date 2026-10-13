@@ -28,6 +28,8 @@ const mockSingleEventAvailability = {
     status: 'active',
     requires_prepayment: false,
     default_ticket_price: 0,
+    time_zone: 'Europe/Athens',
+    booking_configured: true,
   },
   experiences: [
     { id: 'exp-1', name: 'Cosmic Journey', duration_minutes: 15 },
@@ -89,7 +91,7 @@ const mockSeriesAvailability = {
 function renderBookingPage(initialPath = '/book/test-token-123') {
   return render(
     <HelmetProvider>
-      <MemoryRouter initialEntries={[initialPath]}>
+      <MemoryRouter initialEntries={[initialPath]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/book/:token/:status?" element={<BookingPage />} />
         </Routes>
@@ -125,6 +127,23 @@ describe('BookingPage flow & QR generation', () => {
 
     expect(await screen.findByText('Invalid or expired booking link')).toBeDefined();
     expect(screen.getByText('Booking Unavailable')).toBeDefined();
+  });
+
+  it('distinguishes missing venue configuration from sold-out availability', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ...mockSingleEventAvailability,
+      event: { ...mockSingleEventAvailability.event, time_zone: null, booking_configured: false },
+      availability: [],
+    }) });
+    renderBookingPage();
+    expect(await screen.findByText(/Booking setup is incomplete/)).toBeInTheDocument();
+    expect(screen.queryByText(/No available times remaining/)).not.toBeInTheDocument();
+  });
+
+  it('labels times using the configured venue zone, not the browser zone', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => mockSingleExperienceAvailability });
+    renderBookingPage();
+    expect(await screen.findByText('All times in Europe/Athens')).toBeInTheDocument();
   });
 
   it('progresses through complete booking flow: Experience -> Time -> Details -> QR Confirmation', async () => {

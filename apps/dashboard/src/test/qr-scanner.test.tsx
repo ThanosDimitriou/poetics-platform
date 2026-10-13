@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QrScannerDialog } from '@/components/QrScannerDialog';
@@ -11,6 +11,10 @@ vi.mock('html5-qrcode', () => ({
 }));
 
 const mockGetSession = vi.fn();
+vi.mock('@/hooks/useOfflineScope', () => ({
+  useOfflineScope: () => ({ organizationId: 'org-1', userId: 'operator-1' }),
+}));
+
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     auth: {
@@ -35,6 +39,7 @@ describe('QrScannerDialog', () => {
       data: {
         session: {
           access_token: 'operator-test-token-xyz',
+          user: { id: 'operator-1' },
         },
       },
     });
@@ -122,7 +127,7 @@ describe('QrScannerDialog', () => {
     expect(url).toContain('/functions/v1/checkin-booking');
     expect(options.method).toBe('POST');
     expect(options.headers['Authorization']).toBe('Bearer operator-test-token-xyz');
-    expect(JSON.parse(options.body)).toEqual({ booking_code: '123456' });
+    expect(JSON.parse(options.body)).toEqual({ booking_code: '123456', organization_id: 'org-1' });
 
     // Verify success UI
     expect(await screen.findByText('Checked In!')).toBeDefined();
@@ -179,6 +184,8 @@ describe('QrScannerDialog', () => {
   });
 
   it('displays error message when check-in API fails', async () => {
+    const loggedError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => loggedError.mockRestore());
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 404,
@@ -195,6 +202,9 @@ describe('QrScannerDialog', () => {
 
     expect(await screen.findByText('Check-in Failed')).toBeDefined();
     expect(screen.getByText('Booking not found for this event')).toBeDefined();
+    expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+      'Check-in failed:', expect.objectContaining({ message: 'Booking not found for this event', status: 404 }),
+    );
 
     // Can click Try Again
     const tryAgainBtn = screen.getByRole('button', { name: /try again/i });

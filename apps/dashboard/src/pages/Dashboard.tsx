@@ -60,8 +60,12 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
   const { playAlertSound } = useNotificationSound();
   const { toast } = useToast();
   const isMobile = useIsMobile();
-  const isCentralMode = operatorMode === 'central';
-  const isStationMode = operatorMode === 'station';
+  // Role is authority; a stale layout/mode preference must not grant editing.
+  const canManageOperations = Boolean(isPlatformOwner || allowedRole === 'admin' || allowedRole === 'super_admin');
+  const effectiveOperatorMode = canManageOperations ? operatorMode : 'station';
+  const isCentralMode = effectiveOperatorMode === 'central';
+  const isStationMode = effectiveOperatorMode === 'station';
+  const canViewReports = Boolean(isPlatformOwner || allowedRole === 'super_admin');
 
   const handlePodError = useCallback((pod: Pod) => {
     playAlertSound();
@@ -163,6 +167,7 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
   
   type LayoutMode = 'floormap' | 'timeslots' | 'control' | 'events' | 'experiences' | 'reports' | 'guests' | 'devices' | 'settings';
   const VALID_MODES: LayoutMode[] = ['floormap', 'timeslots', 'control', 'events', 'experiences', 'reports', 'guests', 'devices', 'settings'];
+  const STATION_MODES: LayoutMode[] = ['floormap', 'timeslots', 'guests', 'settings'];
   const LAYOUT_STORAGE_KEY = 'poetics_layout_mode';
 
   // URL slug <-> internal mode mapping (kebab-case for URLs)
@@ -196,32 +201,38 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
   const layoutMode: LayoutMode = useMemo(() => {
     const fromPath = PATH_TO_MODE[location.pathname];
     if (fromPath) {
-      if (fromPath === 'reports' && allowedRole !== 'super_admin') return 'timeslots';
+      if (!canManageOperations && !STATION_MODES.includes(fromPath)) return 'timeslots';
+      if (fromPath === 'reports' && !canViewReports) return 'timeslots';
       return fromPath;
     }
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(LAYOUT_STORAGE_KEY) as LayoutMode | null;
       if (saved && VALID_MODES.includes(saved)) {
-        if (saved === 'reports' && allowedRole !== 'super_admin') return 'timeslots';
+        if (!canManageOperations && !STATION_MODES.includes(saved)) return 'timeslots';
+        if (saved === 'reports' && !canViewReports) return 'timeslots';
         return saved;
       }
     }
     return 'timeslots';
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname, allowedRole]);
+  }, [location.pathname, canManageOperations, canViewReports]);
 
   // If user lands on `/`, replace URL with the resolved view so refresh/share works.
   useEffect(() => {
     if (location.pathname === '/app' || location.pathname === '/app/') {
       navigate(MODE_TO_PATH[layoutMode], { replace: true });
-    } else if (location.pathname === '/app/reports' && allowedRole !== 'super_admin') {
+    } else if (PATH_TO_MODE[location.pathname] && PATH_TO_MODE[location.pathname] !== layoutMode) {
       navigate('/app/timeslots', { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname, layoutMode, allowedRole]);
+  }, [location.pathname, layoutMode]);
 
   // Persist last view + navigate
   const setLayoutMode = useCallback((mode: LayoutMode) => {
+    if ((!canManageOperations && !STATION_MODES.includes(mode)) || (mode === 'reports' && !canViewReports)) {
+      navigate('/app/timeslots');
+      return;
+    }
     try {
       localStorage.setItem(LAYOUT_STORAGE_KEY, mode);
     } catch {
@@ -229,7 +240,7 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
     }
     navigate(MODE_TO_PATH[mode]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate]);
+  }, [navigate, canManageOperations, canViewReports]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false);
 
@@ -254,7 +265,7 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
         isConnected={isConnected}
         hasPendingUpdates={hasPendingUpdates}
         operatorName={operatorName}
-        operatorMode={operatorMode}
+        operatorMode={effectiveOperatorMode}
         organizationName={organizationName}
         onLogout={onLogout}
         isMobile={isMobile}
@@ -269,8 +280,8 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
             onLayoutModeChange={setLayoutMode}
             collapsed={sidebarCollapsed}
             onCollapsedChange={setSidebarCollapsed}
-            operatorMode={operatorMode}
-            allowedRole={allowedRole}
+            operatorMode={effectiveOperatorMode}
+            allowedRole={isPlatformOwner ? 'super_admin' : allowedRole}
           />
         )}
 
@@ -282,8 +293,10 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
                 setupRequests={setupRequests}
                 completedRequests={completedRequests}
                 operatorName={operatorName}
-                operatorMode={operatorMode}
+                operatorMode={effectiveOperatorMode}
                 onPodClick={handlePodClick}
+                onAcknowledgeRequest={handleAcknowledgeRequest}
+                onCompleteRequest={handleCompleteRequest}
                 onManageEvents={() => setLayoutMode('events')}
               />
             </Suspense>
@@ -294,8 +307,8 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
                 requests={setupRequests}
                 pods={pods}
                 operatorName={operatorName}
-                onAcknowledge={isCentralMode ? handleAcknowledgeRequest : undefined}
-                onComplete={isCentralMode ? handleCompleteRequest : undefined}
+                onAcknowledge={handleAcknowledgeRequest}
+                onComplete={handleCompleteRequest}
                 onCancel={isCentralMode ? handleCancelRequest : undefined}
               />
             )}
@@ -304,7 +317,7 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
               <Suspense fallback={<ViewFallback />}>
                 {layoutMode === 'settings' ? (
                   <SettingsPage
-                    isSuperAdmin={allowedRole === 'super_admin'}
+                    isSuperAdmin={canViewReports}
                     organizationId={organizationId}
                     currentUserId={userId}
                   />
@@ -312,7 +325,7 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
                   <GuestsManager />
                 ) : layoutMode === 'devices' ? (
                   <DevicesPage />
-                ) : layoutMode === 'reports' && allowedRole === 'super_admin' ? (
+                ) : layoutMode === 'reports' && canViewReports ? (
                   <ReportsPage />
                 ) : layoutMode === 'events' ? (
                   <EventsManager
@@ -328,7 +341,8 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
                 ) : layoutMode === 'timeslots' ? (
                   <TimeslotView
                     pods={pods}
-                    operatorMode={operatorMode}
+                    operatorMode={effectiveOperatorMode}
+                    canEdit={canManageOperations && isCentralMode}
                     onRequestSetup={isCentralMode ? handleRequestSetupFromTimeslot : undefined}
                     onLaunch={isCentralMode ? handleLaunchFromTimeslot : undefined}
                     onManageEvents={isCentralMode ? () => setLayoutMode('events') : undefined}
@@ -338,7 +352,8 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
                     pods={eventFilteredPods}
                     onPodClick={handlePodClick}
                     onUpdatePosition={handleUpdatePosition}
-                    operatorMode={operatorMode}
+                    operatorMode={effectiveOperatorMode}
+                    canEdit={canManageOperations && isCentralMode}
                     operatorName={operatorName}
                   />
                 )}
@@ -366,7 +381,8 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
           onOpenChange={setShowDetail}
           onUpdate={updatePod}
           operatorName={operatorName}
-          operatorMode={operatorMode}
+          operatorMode={effectiveOperatorMode}
+          canEdit={canManageOperations && isCentralMode}
           setupRequests={selectedPod ? getRequestsForPod(selectedPod.id) : []}
         />
       )}
@@ -385,7 +401,7 @@ export function Dashboard({ operatorName, operatorMode, organizationName, onLogo
       )}
 
       {isMobile && !isStationMode && (
-        <MobileBottomNav layoutMode={layoutMode} onLayoutModeChange={setLayoutMode} operatorMode={operatorMode} allowedRole={allowedRole} />
+        <MobileBottomNav layoutMode={layoutMode} onLayoutModeChange={setLayoutMode} operatorMode={effectiveOperatorMode} allowedRole={isPlatformOwner ? 'super_admin' : allowedRole} />
       )}
     </div>
   );

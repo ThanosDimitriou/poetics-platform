@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CommandOutcomeStatus } from '@/components/CommandOutcomeStatus';
 import { Pod } from '@/types/pod';
 import { Experience } from '@/hooks/useExperiences';
 import { PodDeviceInfo } from '@/hooks/usePodDevices';
@@ -12,7 +13,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible';
-import { useToast } from '@/hooks/use-toast';
+import { usePodActionFeedback } from '@/hooks/usePodActionFeedback';
 import { cn } from '@/lib/utils';
 import {
   Play, Square, ChevronDown, Battery, BatteryCharging,
@@ -60,7 +61,7 @@ function getActiveScheduleFilm(schedule: PodScheduleEntry[]): string | null {
 export function CompactPodRow({
   pod, device, experiences, schedule, actions, selected, onToggleSelect,
 }: CompactPodRowProps) {
-  const { toast } = useToast();
+  const feedback = usePodActionFeedback();
   const playback = usePodPlayback(pod);
   const [expanded, setExpanded] = useState(false);
   const [selectedExpId, setSelectedExpId] = useState<string>('');
@@ -90,12 +91,11 @@ export function CompactPodRow({
 
   const handleLaunch = () => {
     if (!selectedExp) return;
-    actions.launch(pod, selectedExp);
-    toast({ title: '🚀 Launched', description: `${selectedExp.name} on ${pod.name}` });
+    void feedback(() => actions.launch(pod, selectedExp), 'Launch requested', `${selectedExp.name} queued for ${pod.name}. Awaiting headset confirmation.`);
   };
-  const handleStop = () => { actions.stop(pod); toast({ title: '⏹ Stopped', description: pod.name }); };
+  const handleStop = () => { void feedback(() => actions.stop(pod), 'Stop requested', pod.name); };
   
-  const handleVolumeCommit = (level: number) => { setVolume(level); actions.setVolume(pod, level); };
+  const handleVolumeCommit = (level: number) => { setVolume(level); void feedback(() => actions.setVolume(pod, level)); };
 
   return (
     <Collapsible
@@ -224,6 +224,7 @@ export function CompactPodRow({
         </div>
       </div>
 
+      <CommandOutcomeStatus deviceId={device.device.id} className="px-3 pb-2" />
       <CollapsibleContent>
         <div className="border-t border-border grid grid-cols-1 md:grid-cols-2 md:divide-x divide-border bg-background/30">
 
@@ -267,11 +268,11 @@ export function CompactPodRow({
                 <span className="inline-flex items-center gap-2 text-[10px] font-bold tracking-[0.1em] text-muted-foreground uppercase">
                   <MonitorPlay className="w-3.5 h-3.5" /> Kiosk mode
                 </span>
-                <Switch checked={pod.kiosk_mode} onCheckedChange={(c) => actions.setKiosk(pod, c)} />
+                <Switch checked={pod.kiosk_mode} onCheckedChange={(c) => { void feedback(() => actions.setKiosk(pod, c)); }} />
               </div>
               {pod.kiosk_mode && (
                 <div className="space-y-1.5">
-                  <Select value={pod.staged_experience_id ?? '__none__'} onValueChange={(v) => actions.setStaged(pod, v === '__none__' ? null : v)}>
+                  <Select value={pod.staged_experience_id ?? '__none__'} onValueChange={(v) => { void feedback(() => actions.setStaged(pod, v === '__none__' ? null : v)); }}>
                     <SelectTrigger className="h-9 bg-card-raised border-border">
                       <SelectValue placeholder="Stage experience…" />
                     </SelectTrigger>

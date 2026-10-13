@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { bookingAttemptKey, clearBookingAttempt } from '@/lib/bookingAttempt';
 import { useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { format } from 'date-fns';
@@ -29,6 +30,7 @@ interface SlotAvailability {
   timeslot: string;
   available: number;
   total: number;
+  slot_starts_at?: string;
 }
 
 interface EventInfo {
@@ -41,6 +43,8 @@ interface EventInfo {
   status: string;
   requires_prepayment: boolean;
   default_ticket_price: number;
+  time_zone?: string | null;
+  booking_configured?: boolean;
 }
 
 interface DateOption {
@@ -208,6 +212,7 @@ export default function BookingPage() {
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [isMinor, setIsMinor] = useState(false);
   const [guardianConsent, setGuardianConsent] = useState(false);
+  const bookingInFlight = useRef(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [consentSections, setConsentSections] = useState<{title: string; body: string}[]>(DEFAULT_CONSENT_SECTIONS);
   const [consentAdultLabel, setConsentAdultLabel] = useState('I have read and agree to the Consent & Liability Release Statement.');
@@ -221,6 +226,8 @@ export default function BookingPage() {
     experience: string;
     event_date?: string;
     event_name?: string;
+    event_time_zone?: string;
+    slot_starts_at?: string;
   } | null>(null);
 
   const singleExperience = experiences.length === 1;
@@ -252,6 +259,7 @@ export default function BookingPage() {
         setStep('date');
       } else {
         // Single event
+        if (data.event?.booking_configured === false) throw new Error('Booking setup is incomplete. Please contact the venue to confirm its time zone.');
         setIsSeries(false);
         setEvent(data.event);
         setExperiences(data.experiences);
@@ -275,6 +283,7 @@ export default function BookingPage() {
   }, [token]);
 
   const selectDate = (dateOption: DateOption) => {
+    if (dateOption.event.booking_configured === false) return;
     setSelectedDateOption(dateOption);
     setEvent(dateOption.event);
     setExperiences(dateOption.experiences);
@@ -294,10 +303,11 @@ export default function BookingPage() {
     }
   };
 
-  const fetchConfirmedBooking = useCallback(async (bookingId?: string | null, sessionId?: string | null) => {
+  const fetchConfirmedBooking = useCallback(async (bookingId: string | null, sessionId: string, signal: AbortSignal) => {
     try {
       // Poll a few times since the webhook may still be processing
       for (let i = 0; i < 10; i++) {
+        if (signal.aborted) return;
         const res = await fetch(`${SUPABASE_URL}/functions/v1/verify-checkout-session`, {
           method: 'POST',
           headers: {
@@ -309,11 +319,14 @@ export default function BookingPage() {
             booking_id: bookingId,
             session_id: sessionId,
           }),
+          signal,
         });
 
         if (res.ok) {
           const data = await res.json();
+          if (signal.aborted) return;
           if (data.booking) {
+            if (token) clearBookingAttempt(token);
             setConfirmedBooking({
               booking_id: data.booking.booking_id,
               booking_code: data.booking.booking_code,
@@ -322,26 +335,30 @@ export default function BookingPage() {
               experience: data.booking.experience,
               event_date: data.booking.event_date,
               event_name: data.booking.event_name,
+              event_time_zone: data.booking.event_time_zone,
+              slot_starts_at: data.booking.slot_starts_at,
             });
             setStep('confirmed');
             return;
           }
         }
 
-        if (res.status !== 202) {
+        if (res.status !== 202 && res.status !== 503) {
           const data = await res.json().catch(() => ({}));
           throw new Error(data.error || 'We could not confirm your payment yet.');
         }
 
         await new Promise(r => setTimeout(r, 2000));
       }
+      if (signal.aborted) return;
       setStep('error');
-      setErrorMessage('Your payment went through, but booking confirmation is still processing. Please refresh in a moment.');
+      setErrorMessage('Payment confirmation is still processing. Refresh this confirmation page in a moment to check its status.');
     } catch (error: unknown) {
+      if (signal.aborted) return;
       setStep('error');
       setErrorMessage(getErrorMessage(error, 'We could not confirm your payment yet.'));
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (!token) {
@@ -355,8 +372,10 @@ export default function BookingPage() {
       const params = new URLSearchParams(window.location.search);
       const bookingId = params.get('booking_id');
       const sessionId = params.get('session_id');
-      if (bookingId || sessionId) {
-        void fetchConfirmedBooking(bookingId, sessionId);
+      if (sessionId) {
+        const controller = new AbortController();
+        void fetchConfirmedBooking(bookingId, sessionId, controller.signal);
+        return () => controller.abort();
       } else {
         setStep('error');
         setErrorMessage('Missing payment confirmation details. Please refresh this page.');
@@ -373,6 +392,7 @@ export default function BookingPage() {
   }, [token, routeStatus, fetchAvailability, fetchConfirmedBooking]);
 
   const handleBook = async () => {
+    if (bookingInFlight.current) return;
     const validation = bookingSchema.safeParse({ guest_name: guestName, guest_email: guestEmail });
     if (!validation.success) {
       const errors: Record<string, string> = {};
@@ -387,11 +407,18 @@ export default function BookingPage() {
       return;
     }
     setFormErrors({});
+    if (!token || !selectedExperience || event?.booking_configured === false) return;
+    bookingInFlight.current = true;
     setStep('confirming');
 
     const requiresPrepayment = event?.requires_prepayment && (event?.default_ticket_price ?? 0) > 0;
 
     try {
+      const idempotencyKey = await bookingAttemptKey(token, {
+        guest_name: guestName.trim(), guest_email: guestEmail.trim().toLowerCase(),
+        experience_id: selectedExperience.id, event_id: selectedDateOption?.event_id || null,
+        timeslot: selectedSlot, waitlist: isWaitlist || false,
+      });
       if (requiresPrepayment) {
         // Redirect to Stripe Checkout
         const res = await fetch(`${SUPABASE_URL}/functions/v1/create-checkout-session`, {
@@ -403,6 +430,7 @@ export default function BookingPage() {
           },
           body: JSON.stringify({
             token,
+            idempotency_key: idempotencyKey,
             guest_name: guestName.trim(),
             guest_email: guestEmail.trim(),
             experience_id: selectedExperience!.id,
@@ -415,7 +443,10 @@ export default function BookingPage() {
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to start payment');
+        if (!res.ok) {
+          if (res.status === 409 && /expired/i.test(data.error || '')) clearBookingAttempt(token);
+          throw new Error(data.error || 'Failed to start payment');
+        }
         // Redirect to Stripe
         window.location.href = data.url;
         return;
@@ -431,6 +462,7 @@ export default function BookingPage() {
         },
         body: JSON.stringify({
           token,
+          idempotency_key: idempotencyKey,
           guest_name: guestName.trim(),
           guest_email: guestEmail.trim(),
           experience_id: selectedExperience!.id,
@@ -443,7 +475,11 @@ export default function BookingPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Booking failed');
+      if (!res.ok) {
+        if (res.status === 409 && /expired/i.test(data.error || '')) clearBookingAttempt(token);
+        throw new Error(data.error || 'Booking failed');
+      }
+      clearBookingAttempt(token);
       setConfirmedBooking({
         booking_id: data.booking.booking_id,
         booking_code: data.booking.booking_code,
@@ -452,11 +488,15 @@ export default function BookingPage() {
         experience: data.booking.experience,
         event_date: data.booking.event_date,
         event_name: data.booking.event_name,
+        event_time_zone: data.booking.event_time_zone,
+        slot_starts_at: data.booking.slot_starts_at,
       });
       setStep('confirmed');
     } catch (error: unknown) {
       setStep('details');
       setFormErrors({ form: getErrorMessage(error, 'Booking failed. Please try again.') });
+    } finally {
+      bookingInFlight.current = false;
     }
   };
 
@@ -552,6 +592,7 @@ export default function BookingPage() {
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Time</p>
                 <p className="text-foreground">{confirmedTimeslotLabel}</p>
+                {(confirmedBooking.event_time_zone || event?.time_zone) && <p className="text-xs text-muted-foreground">{confirmedBooking.event_time_zone || event?.time_zone}</p>}
               </div>
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Experience</p>
@@ -599,6 +640,7 @@ export default function BookingPage() {
             </span>
           </div>
         )}
+        {event?.time_zone && <p className="mt-2 text-xs text-muted-foreground">All times in {event.time_zone}</p>}
       </div>
 
       {/* Stepper */}
@@ -615,15 +657,16 @@ export default function BookingPage() {
               const totalAvailable = sumAvailableSlots(dateOpt.availability);
               const dateStr = format(new Date(dateOpt.event.event_date + 'T00:00:00'), 'EEEE, MMMM d');
               const isFull = totalAvailable === 0;
+              const unconfigured = dateOpt.event.booking_configured === false;
 
               return (
                 <button
                   key={dateOpt.event_id}
-                  disabled={isFull}
+                  disabled={isFull || unconfigured}
                   onClick={() => selectDate(dateOpt)}
                   className={cn(
                     'w-full text-left p-4 rounded-md border transition-all',
-                    isFull
+                    isFull || unconfigured
                       ? 'border-border bg-muted opacity-50 cursor-not-allowed'
                       : 'border-border hover:border-primary bg-card hover:bg-secondary cursor-pointer'
                   )}
@@ -633,10 +676,11 @@ export default function BookingPage() {
                       <p className="font-medium text-foreground">{dateStr}</p>
                       <p className="text-sm text-muted-foreground">
                         {formatTime12(dateOpt.event.start_time)} – {formatTime12(dateOpt.event.end_time)}
+                        {dateOpt.event.time_zone && ` · ${dateOpt.event.time_zone}`}
                       </p>
                     </div>
                     <div className="text-right">
-                      {isFull ? (
+                      {unconfigured ? <Badge variant="secondary">Venue setup pending</Badge> : isFull ? (
                         <Badge variant="secondary" className="text-xs">Full</Badge>
                       ) : (
                         <p className="text-xs text-muted-foreground">{totalAvailable} slots available</p>

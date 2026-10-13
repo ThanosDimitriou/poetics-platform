@@ -11,6 +11,8 @@ import { X, Trash2, Plus, Ban, UserPlus, Euro, Rocket, Timer } from 'lucide-reac
 import { Label } from '@/components/ui/label';
 import { Experience } from '@/hooks/useExperiences';
 import { usePodCountdown } from '@/hooks/usePodCountdown';
+import { toast } from 'sonner';
+import { schedulingErrorMessage } from '@/lib/schedulingErrors';
 
 interface TimelineViewProps {
   pods: Pod[];
@@ -160,6 +162,13 @@ export function TimelineView({
   const [newFilm, setNewFilm] = useState('');
   const [editingPrice, setEditingPrice] = useState('');
 
+  // Catch at the user-action boundary, after the whole action succeeds. Failed
+  // writes keep editors open and never continue to follow-up destructive writes.
+  const perform = async (action: () => Promise<void>) => {
+    try { await action(); }
+    catch (error) { toast.error(schedulingErrorMessage(error)); }
+  };
+
   const timelineSlots = useMemo(() => generateTimelineSlots(config), [config]);
   const sortedPods = useMemo(() => [...pods].sort((a, b) => a.sort_order - b.sort_order), [pods]);
 
@@ -236,22 +245,20 @@ export function TimelineView({
     // Check if target slot is already taken by another reservation
     const existing = assignmentMap[targetPodId]?.[targetTimeslot];
     if (existing && existing.reservation.id !== reservation.id) {
-      // Slot is taken, don't allow drop
+      toast.error('That slot is occupied. Choose another slot.');
       setDraggedReservation(null);
       setDragOverCell(null);
       return;
     }
 
-    // If moving from one slot to another, use optimistic move
-    if (sourcePodId && sourceTimeslot && onMoveAssignment) {
-      await onMoveAssignment(reservation.id, sourcePodId, targetPodId, targetTimeslot);
-    } else {
-      // New assignment from unassigned pool
+    await perform(async () => {
       if (sourcePodId && sourceTimeslot) {
-        await onAssignmentChange(reservation.id, sourcePodId, null);
+        if (!onMoveAssignment) throw new Error('Moving assignments is unavailable. Refresh and try again.');
+        await onMoveAssignment(reservation.id, sourcePodId, targetPodId, targetTimeslot);
+      } else {
+        await onAssignmentChange(reservation.id, targetPodId, targetTimeslot);
       }
-      await onAssignmentChange(reservation.id, targetPodId, targetTimeslot);
-    }
+    });
     
     setDraggedReservation(null);
     setDragOverCell(null);
@@ -272,20 +279,23 @@ export function TimelineView({
   };
 
   const handleRemoveFromSlot = async (reservation: TimeslotReservation, podId: string) => {
-    await onAssignmentChange(reservation.id, podId, null);
-    setEditingCell(null);
+    await perform(async () => {
+      await onAssignmentChange(reservation.id, podId, null);
+      setEditingCell(null);
+    });
   };
 
   const handleAddToEmptySlot = async (podId: string, timeslot: string) => {
     const guestName = newGuestName.trim() || 'Walk-in';
     
-    const result = await onAddReservation(guestName, newFilm);
-    if (result) {
+    await perform(async () => {
+      const result = await onAddReservation(guestName, newFilm);
+      if (!result) throw new Error('Could not create the reservation.');
       await onAssignmentChange(result.id, podId, timeslot);
-    }
-    setNewGuestName('');
-    setNewFilm('');
-    setEditingCell(null);
+      setNewGuestName('');
+      setNewFilm('');
+      setEditingCell(null);
+    });
   };
 
   const openEditPopover = (podId: string, timeslot: string, slotData?: { reservation: TimeslotReservation; assignment: { id: string; ticket_price: number | null } }) => {
@@ -342,13 +352,13 @@ export function TimelineView({
                         <div className="font-medium text-sm">Edit Reservation</div>
                         <Input
                           value={reservation.guest_name}
-                          onChange={(e) => onUpdateReservation(reservation.id, { guest_name: e.target.value })}
+                          onChange={(e) => { const value = e.target.value; void perform(() => onUpdateReservation(reservation.id, { guest_name: value })); }}
                           placeholder="Guest name"
                           className="h-8 text-sm"
                         />
                         <Select
                           value={reservation.film || '__none__'}
-                          onValueChange={(value) => onUpdateReservation(reservation.id, { film: value === '__none__' ? '' : value })}
+                          onValueChange={(value) => { void perform(() => onUpdateReservation(reservation.id, { film: value === '__none__' ? '' : value })); }}
                         >
                           <SelectTrigger className="h-8 text-sm">
                             <SelectValue placeholder="Select film" />
@@ -368,7 +378,7 @@ export function TimelineView({
                           variant="destructive"
                           size="sm"
                           className="w-full"
-                          onClick={() => onDeleteReservation(reservation.id)}
+                          onClick={() => perform(() => onDeleteReservation(reservation.id))}
                         >
                           <Trash2 className="h-4 w-4 mr-2" />
                           Delete Reservation
@@ -473,10 +483,10 @@ export function TimelineView({
                                     variant="outline"
                                     size="sm"
                                     className="w-full"
-                                    onClick={async () => {
+                                    onClick={() => perform(async () => {
                                       await onUnblockSlot(pod.id, slot.time);
                                       setEditingCell(null);
-                                    }}
+                                    })}
                                   >
                                     <X className="h-4 w-4 mr-2" />
                                     Unblock Slot
@@ -533,7 +543,8 @@ export function TimelineView({
                                     defaultValue={reservation.guest_name}
                                     onBlur={(e) => {
                                       if (e.target.value !== reservation.guest_name) {
-                                        onUpdateReservation(reservation.id, { guest_name: e.target.value });
+                                        const value = e.target.value;
+                                        void perform(() => onUpdateReservation(reservation.id, { guest_name: value }));
                                       }
                                     }}
                                     placeholder="Guest name"
@@ -541,7 +552,7 @@ export function TimelineView({
                                   />
                                   <Select
                                     value={reservation.film || '__none__'}
-                                    onValueChange={(value) => onUpdateReservation(reservation.id, { film: value === '__none__' ? '' : value })}
+                                    onValueChange={(value) => { void perform(() => onUpdateReservation(reservation.id, { film: value === '__none__' ? '' : value })); }}
                                   >
                                     <SelectTrigger className="h-8 text-sm">
                                       <SelectValue placeholder="Select film" />
@@ -572,7 +583,7 @@ export function TimelineView({
                                         onBlur={async (e) => {
                                           const newPrice = e.target.value ? parseFloat(e.target.value) : null;
                                           if (newPrice !== assignment.ticket_price) {
-                                            await onUpdateAssignmentPrice(assignment.id, newPrice);
+                                            await perform(() => onUpdateAssignmentPrice(assignment.id, newPrice));
                                           }
                                         }}
                                         placeholder={config.defaultTicketPrice.toFixed(2)}
@@ -597,10 +608,10 @@ export function TimelineView({
                                       variant="destructive"
                                       size="sm"
                                       className="flex-1"
-                                      onClick={() => {
-                                        onDeleteReservation(reservation.id);
+                                      onClick={() => perform(async () => {
+                                        await onDeleteReservation(reservation.id);
                                         setEditingCell(null);
-                                      }}
+                                      })}
                                     >
                                       <Trash2 className="h-4 w-4 mr-1" />
                                       Delete
@@ -697,10 +708,10 @@ export function TimelineView({
                                       variant="outline"
                                       size="sm"
                                       className="w-full text-muted-foreground"
-                                      onClick={async () => {
+                                      onClick={() => perform(async () => {
                                         await onBlockSlot(pod.id, slot.time);
                                         setEditingCell(null);
-                                      }}
+                                      })}
                                     >
                                       <Ban className="h-4 w-4 mr-2" />
                                       Mark as Not Available

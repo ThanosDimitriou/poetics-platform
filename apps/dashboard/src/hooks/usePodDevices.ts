@@ -5,6 +5,7 @@ import { useSharedRealtimeChannel } from '@/hooks/useSharedRealtimeChannel';
 import { usePodLiveChannel, reconnectPodLiveChannel } from '@/hooks/usePodLiveChannel';
 import { useRealtimeRecovery } from '@/hooks/useRealtimeRecovery';
 import { useOrganizationId } from '@/hooks/useOrganization';
+import { hasRecentDeviceSignal } from '@/lib/deviceFreshness';
 
 export interface PodDeviceRow {
   id: string;
@@ -14,6 +15,7 @@ export interface PodDeviceRow {
   status: string;
   last_seen_at: string | null;
   paired_at: string | null;
+  retired_at?: string | null;
 }
 
 export interface PodDeviceTelemetryRow {
@@ -51,7 +53,7 @@ const LIVE_TELEMETRY_ONLINE_MS = 12_000;
 
 async function fetchDevices(organizationId: string) {
   const [d, t] = await Promise.all([
-    supabase.from('pod_devices').select('id, organization_id, pod_id, model, status, last_seen_at, paired_at').eq('organization_id', organizationId),
+    supabase.from('pod_devices').select('id, organization_id, pod_id, model, status, last_seen_at, paired_at, retired_at').is('retired_at', null).eq('organization_id', organizationId),
     supabase.from('pod_device_telemetry').select('*').eq('organization_id', organizationId),
   ]);
   return {
@@ -113,7 +115,9 @@ function usePodDevicesData(): { byPodId: Map<string, PodDeviceInfo> } {
             }
             return {
               ...old,
-              devices: upsertByKey(old.devices, row, 'id'),
+              devices: row.retired_at
+                ? old.devices.filter(device => device.id !== row.id)
+                : upsertByKey(old.devices, row, 'id'),
             };
           });
           return;
@@ -232,11 +236,9 @@ function usePodDevicesData(): { byPodId: Map<string, PodDeviceInfo> } {
       // soon as telemetry lands instead of waiting for the next DB status update.
       const isPresent = live.presence.has(device.id);
       const lastSeenMs = device.last_seen_at ? Date.parse(device.last_seen_at) : 0;
-      const recentlySeen = lastSeenMs > 0 && now - lastSeenMs < 45_000;
       const heartbeatMs = telemetry?.heartbeat_at ? Date.parse(telemetry.heartbeat_at) : 0;
       const telemetryStaleMs = telemetry && heartbeatMs > 0 ? now - heartbeatMs : Infinity;
-      const freshTelemetrySignal = heartbeatMs > 0 && now - heartbeatMs < LIVE_TELEMETRY_ONLINE_MS;
-      const isOnline = isPresent || freshTelemetrySignal || device.status === 'online' || device.status === 'charging' || recentlySeen;
+      const isOnline = hasRecentDeviceSignal(now, lastSeenMs, heartbeatMs, isPresent, LIVE_TELEMETRY_ONLINE_MS);
       const livePlaybackState = live.presence.get(device.id)?.playback_state ?? null;
       map.set(device.pod_id, { device, telemetry, isOnline, telemetryStaleMs, livePlaybackState });
     }

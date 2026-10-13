@@ -5,6 +5,9 @@ import type { Database } from '@/integrations/supabase/types';
 import { SetupRequest, SetupRequestStatus } from '@/types/pod';
 import { useSharedRealtimeChannel } from '@/hooks/useSharedRealtimeChannel';
 import { useOrganizationId } from '@/hooks/useOrganization';
+import { useOfflineQueue, useOfflineScope } from '@/hooks/useOfflineScope';
+import { enqueueOfflineMutation, getOfflineQueue } from '@/lib/offlineQueue';
+import { isNetworkFailure, NetworkUnavailableError } from '@/lib/networkFailure';
 
 interface UseSetupRequestsOptions {
   onNewRequest?: (request: SetupRequest) => void;
@@ -65,6 +68,8 @@ async function fetchCompletedRequests(organizationId: string): Promise<SetupRequ
 export function useSetupRequests(options: UseSetupRequestsOptions = {}) {
   const queryClient = useQueryClient();
   const organizationId = useOrganizationId();
+  const scope = useOfflineScope();
+  const queue = useOfflineQueue();
   const knownIdsRef = useRef<Set<string>>(new Set());
   const onNewRequestRef = useRef(options.onNewRequest);
 
@@ -72,7 +77,7 @@ export function useSetupRequests(options: UseSetupRequestsOptions = {}) {
     onNewRequestRef.current = options.onNewRequest;
   }, [options.onNewRequest]);
 
-  const { data: requests = [], isLoading: loading } = useQuery({
+  const { data: serverRequests, isLoading: loading } = useQuery({
     queryKey: ['setup-requests-active', organizationId],
     queryFn: () => fetchActiveRequests(organizationId!),
     enabled: !!organizationId,
@@ -80,13 +85,19 @@ export function useSetupRequests(options: UseSetupRequestsOptions = {}) {
     refetchInterval: 120000,
   });
 
-  const { data: completedRequests = [] } = useQuery({
+  const { data: serverCompleted } = useQuery({
     queryKey: ['setup-requests-completed', organizationId],
     queryFn: () => fetchCompletedRequests(organizationId!),
     enabled: !!organizationId,
     staleTime: 5000,
     refetchInterval: 120000,
   });
+  const projected = useMemo(() => (serverRequests || []).map(request => {
+    return queue.reduce<SetupRequest>((current, mutation) => mutation.type === 'setup_request_status' && mutation.entityId === request.id
+      ? { ...current, ...mutation.payload } : current, request);
+  }), [serverRequests, queue]);
+  const requests = useMemo(() => projected.filter(r => r.status === 'pending' || r.status === 'acknowledged'), [projected]);
+  const completedRequests = useMemo(() => [...projected.filter(r => r.status === 'completed'), ...(serverCompleted || [])], [projected, serverCompleted]);
 
   // Detect new requests for notification
   useEffect(() => {
@@ -110,6 +121,7 @@ export function useSetupRequests(options: UseSetupRequestsOptions = {}) {
   const createRequest = useCallback(async (
     podId: string, guestName: string, experience: string, notes: string, requestedBy: string
   ) => {
+    if (!organizationId || !navigator.onLine) throw new Error('Reconnect before creating a setup request.');
     const { error } = await supabase
       .from('setup_requests')
       .insert({
@@ -125,43 +137,46 @@ export function useSetupRequests(options: UseSetupRequestsOptions = {}) {
     invalidateAll();
   }, [invalidateAll, organizationId]);
 
+  const updateStatus = useCallback(async (requestId: string, updates: Database['public']['Tables']['setup_requests']['Update']) => {
+    if (!organizationId) throw new Error('Select an organization first.');
+    if (!navigator.onLine || getOfflineQueue(scope).some(m => m.entityId === requestId)) {
+      if (!scope) throw new Error('Sign in before saving offline changes.');
+      enqueueOfflineMutation(scope, 'setup_request_status', requestId, updates);
+      window.dispatchEvent(new Event('poetics:offline_retry'));
+      return;
+    }
+    try {
+      const { error, status } = await supabase.from('setup_requests').update(updates)
+        .eq('organization_id', organizationId).eq('id', requestId).select('id').single();
+      if (status >= 502 && status <= 504) throw new NetworkUnavailableError();
+      if (error) throw error;
+    } catch (error) {
+      if (!scope || !isNetworkFailure(error)) throw error;
+      enqueueOfflineMutation(scope, 'setup_request_status', requestId, updates);
+      return;
+    }
+    invalidateAll();
+  }, [organizationId, scope, invalidateAll]);
+
   const acknowledgeRequest = useCallback(async (requestId: string, operatorName: string) => {
-    const { error } = await supabase
-      .from('setup_requests')
-      .update({
+    await updateStatus(requestId, {
         status: 'acknowledged',
         acknowledged_by: operatorName,
         acknowledged_at: new Date().toISOString(),
-      })
-      .eq('id', requestId);
-
-    if (error) throw error;
-    invalidateAll();
-  }, [invalidateAll]);
+      });
+  }, [updateStatus]);
 
   const completeRequest = useCallback(async (requestId: string, operatorName: string) => {
-    const { error } = await supabase
-      .from('setup_requests')
-      .update({
+    await updateStatus(requestId, {
         status: 'completed',
         completed_by: operatorName,
         completed_at: new Date().toISOString(),
-      })
-      .eq('id', requestId);
-
-    if (error) throw error;
-    invalidateAll();
-  }, [invalidateAll]);
+      });
+  }, [updateStatus]);
 
   const cancelRequest = useCallback(async (requestId: string) => {
-    const { error } = await supabase
-      .from('setup_requests')
-      .update({ status: 'cancelled' })
-      .eq('id', requestId);
-
-    if (error) throw error;
-    invalidateAll();
-  }, [invalidateAll]);
+    await updateStatus(requestId, { status: 'cancelled' });
+  }, [updateStatus]);
 
   const getRequestsForPod = useCallback((podId: string) => {
     return requests.filter(r => r.pod_id === podId);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DevicesPage } from '@/components/DevicesPage';
 import { Pod } from '@/types/pod';
@@ -129,17 +129,16 @@ const mockSelect = vi.fn();
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (table: string) => ({
-      select: () => ({
-        eq: () => {
-          if (table === 'pod_devices') {
-            return Promise.resolve({ data: mockDevices, error: null });
-          }
-          if (table === 'pod_device_telemetry') {
-            return Promise.resolve({ data: mockTelemetry, error: null });
-          }
-          return Promise.resolve({ data: [], error: null });
-        },
-      }),
+      select: () => {
+        const query = {
+          eq: () => query,
+          is: () => query,
+          then: (resolve: (value: unknown) => void) => resolve({
+            data: table === 'pod_devices' ? mockDevices : table === 'pod_device_telemetry' ? mockTelemetry : [], error: null,
+          }),
+        };
+        return query;
+      },
       insert: vi.fn().mockResolvedValue({ error: null }),
       update: vi.fn().mockReturnValue({
         eq: vi.fn().mockResolvedValue({ error: null }),
@@ -191,9 +190,12 @@ describe('DevicesPage', () => {
 
   it('shows empty state when no pods exist', async () => {
     currentPods = [];
-    render(<DevicesPage />);
-
-    expect(screen.getByText('No pods yet. Add your first pod above.')).toBeDefined();
+    // Empty-state UI has no loading indicator; flush the resolved device and
+    // telemetry requests inside act before asserting or tearing down the view.
+    await act(async () => {
+      render(<DevicesPage />);
+    });
+    expect(screen.getByText('No pods yet. Add your first pod above.')).toBeInTheDocument();
   });
 
   it('opens add pod dialog and triggers getNextPodCode', async () => {

@@ -1,186 +1,98 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  getOfflineQueue,
-  saveOfflineQueue,
-  enqueueOfflineMutation,
-  removeOfflineMutation,
-  clearOfflineQueue,
-  flushOfflineQueue,
-  getOfflinePinCache,
-  cacheActivePins,
-  verifyPinOffline,
-  checkinPinOffline,
-  type OfflinePinRecord,
-} from '@/lib/offlineQueue';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cacheActivePins, checkinPinOffline, enqueueOfflineMutation, flushOfflineQueue, getOfflineQueue, verifyPinOffline, type OfflinePinRecord } from '@/lib/offlineQueue';
 
-describe('Venue-Grade Offline Mutation Queue & PIN Cache', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    vi.clearAllMocks();
+const scope = { organizationId: 'org-a', userId: 'alice' };
+const otherOrg = { ...scope, organizationId: 'org-b' };
+const otherUser = { ...scope, userId: 'bob' };
+const pin = (): OfflinePinRecord => ({ bookingId: 'booking-a', pin: '123456', guestName: 'Guest', eventId: 'event-a', isCheckedIn: false, expiresAt: new Date(Date.now() + 3600_000).toISOString() });
+
+describe('scoped persistent offline operations', () => {
+  beforeEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
+
+  it('isolates both tenant and operator, including PIN caches', () => {
+    enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'Needs cleaning' });
+    cacheActivePins(scope, [pin()]);
+    expect(getOfflineQueue(scope)).toHaveLength(1);
+    for (const stranger of [otherOrg, otherUser]) {
+      expect(getOfflineQueue(stranger)).toEqual([]);
+      expect(verifyPinOffline(stranger, '123456').valid).toBe(false);
+    }
   });
 
-  describe('Mutation Queue', () => {
-    it('initializes with an empty queue', () => {
-      expect(getOfflineQueue()).toEqual([]);
+  it('preserves work enqueued while an older mutation is in flight', async () => {
+    enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'first' });
+    await flushOfflineQueue(scope, async () => {
+      enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'second' });
+      return true;
     });
-
-    it('enqueues mutations and dispatches custom event', () => {
-      const eventSpy = vi.fn();
-      window.addEventListener('poetics:offline_queue_changed', eventSpy);
-
-      const mut = enqueueOfflineMutation('pod_command', 'pod-1', {
-        action: 'play',
-        experience_id: 'exp-123',
-      });
-
-      expect(mut.id).toMatch(/^mut-/);
-      expect(mut.type).toBe('pod_command');
-      expect(mut.entityId).toBe('pod-1');
-      expect(mut.retryCount).toBe(0);
-
-      const queue = getOfflineQueue();
-      expect(queue).toHaveLength(1);
-      expect(queue[0].id).toBe(mut.id);
-
-      expect(eventSpy).toHaveBeenCalledTimes(1);
-      window.removeEventListener('poetics:offline_queue_changed', eventSpy);
-    });
-
-    it('removes a mutation by ID', () => {
-      const mut1 = enqueueOfflineMutation('pod_update', 'pod-1', { status: 'occupied' });
-      const mut2 = enqueueOfflineMutation('pod_update', 'pod-2', { status: 'available' });
-
-      expect(getOfflineQueue()).toHaveLength(2);
-      removeOfflineMutation(mut1.id);
-
-      const remaining = getOfflineQueue();
-      expect(remaining).toHaveLength(1);
-      expect(remaining[0].id).toBe(mut2.id);
-    });
-
-    it('clears all mutations', () => {
-      enqueueOfflineMutation('pod_update', 'pod-1', { status: 'occupied' });
-      enqueueOfflineMutation('pod_update', 'pod-2', { status: 'available' });
-
-      clearOfflineQueue();
-      expect(getOfflineQueue()).toHaveLength(0);
-    });
-
-    it('flushes queue and increments retry count on failure', async () => {
-      enqueueOfflineMutation('pod_command', 'pod-1', { action: 'pause' });
-      enqueueOfflineMutation('guest_checkin', 'pin-123', { pin: '123456' });
-
-      const executor = vi.fn(async (mut) => {
-        if (mut.type === 'pod_command') return true;
-        return false; // guest_checkin fails
-      });
-
-      const result = await flushOfflineQueue(executor);
-
-      expect(result.flushedCount).toBe(1);
-      expect(result.failedCount).toBe(1);
-      expect(result.remainingCount).toBe(1);
-
-      const remainingQueue = getOfflineQueue();
-      expect(remainingQueue).toHaveLength(1);
-      expect(remainingQueue[0].type).toBe('guest_checkin');
-      expect(remainingQueue[0].retryCount).toBe(1);
-    });
+    expect(getOfflineQueue(scope).map(m => m.payload)).toEqual([{ notes: 'second' }]);
   });
 
-  describe('Offline PIN Cache & Validation', () => {
-    const mockPins: OfflinePinRecord[] = [
-      {
-        pin: '123456',
-        guestName: 'Elena Rostova',
-        eventId: 'evt-001',
-        podId: 'pod-1',
-        experienceName: 'Solar Odyssey',
-        isCheckedIn: false,
-        expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(), // 1 hour future
-      },
-      {
-        pin: '654321',
-        guestName: 'Marcus Vance',
-        eventId: 'evt-001',
-        isCheckedIn: true,
-        checkedInAt: new Date(Date.now() - 600 * 1000).toISOString(),
-        expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
-      },
-      {
-        pin: '999999',
-        guestName: 'Expired Guest',
-        eventId: 'evt-002',
-        isCheckedIn: false,
-        expiresAt: new Date(Date.now() - 3600 * 1000).toISOString(), // 1 hour past
-      },
-    ];
+  it('stops at the first failure so retries cannot overwrite newer work', async () => {
+    enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'first' });
+    enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'second' });
+    const executor = vi.fn().mockResolvedValue(false);
+    expect((await flushOfflineQueue(scope, executor)).remainingCount).toBe(2);
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(getOfflineQueue(scope)[0].retryCount).toBe(1);
+  });
 
-    it('caches and retrieves active pins', () => {
-      cacheActivePins(mockPins);
-      const cache = getOfflinePinCache();
-      expect(cache['123456']).toBeDefined();
-      expect(cache['123456'].guestName).toBe('Elena Rostova');
-    });
+  it('coalesces simultaneous flushes', async () => {
+    enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'first' });
+    const executor = vi.fn().mockResolvedValue(true);
+    await Promise.all([flushOfflineQueue(scope, executor), flushOfflineQueue(scope, executor)]);
+    expect(executor).toHaveBeenCalledTimes(1);
+  });
 
-    it('validates active, un-checked-in PIN', () => {
-      cacheActivePins(mockPins);
-      const res = verifyPinOffline('123456');
-      expect(res.valid).toBe(true);
-      expect(res.record?.guestName).toBe('Elena Rostova');
-    });
+  it('never acknowledges an offline save when storage is full', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+    expect(() => enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { notes: 'lost' })).toThrow(/storage/i);
+  });
 
-    it('handles formatted PIN strings (e.g. spaces or dashes)', () => {
-      cacheActivePins(mockPins);
-      const res = verifyPinOffline(' 123-456 ');
-      expect(res.valid).toBe(true);
-      expect(res.record?.guestName).toBe('Elena Rostova');
-    });
+  it('ignores old unscoped storage and rejects malformed records', () => {
+    localStorage.setItem('poetics_venue_offline_queue', JSON.stringify([{ type: 'pod_command' }]));
+    localStorage.setItem('poetics_venue_offline_pins', JSON.stringify({ '123456': pin() }));
+    expect(getOfflineQueue(scope)).toEqual([]);
+    expect(verifyPinOffline(scope, '123456').valid).toBe(false);
+    expect(() => enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { organization_id: 'org-b' })).toThrow();
+    expect(() => enqueueOfflineMutation(scope, 'pod_update', 'pod-a', { launch_state: 'launched' })).toThrow();
+  });
 
-    it('rejects unknown PIN', () => {
-      cacheActivePins(mockPins);
-      const res = verifyPinOffline('000000');
-      expect(res.valid).toBe(false);
-      expect(res.reason).toContain('not found');
-    });
+  it('queues a stable booking ID before reporting check-in, preventing repeat admission', async () => {
+    cacheActivePins(scope, [pin()]);
+    expect((await checkinPinOffline(scope, ' 123-456 '))?.bookingId).toBe('booking-a');
+    expect(getOfflineQueue(scope)[0]).toMatchObject({ type: 'guest_checkin', entityId: 'booking-a' });
+    expect(verifyPinOffline(scope, '123456').reason).toMatch(/already/i);
+    expect(await checkinPinOffline(scope, '123456')).toBeNull();
+    // A background refresh cannot undo a locally pending check-in.
+    cacheActivePins(scope, [pin()]);
+    expect(verifyPinOffline(scope, '123456').valid).toBe(false);
+  });
 
-    it('rejects already checked-in PIN', () => {
-      cacheActivePins(mockPins);
-      const res = verifyPinOffline('654321');
-      expect(res.valid).toBe(false);
-      expect(res.reason).toContain('already checked in');
-    });
+  it('replaces a complete cache snapshot, removing cancelled/removed passes', () => {
+    cacheActivePins(scope, [pin()]);
+    cacheActivePins(scope, []);
+    expect(verifyPinOffline(scope, '123456').valid).toBe(false);
+  });
 
-    it('rejects expired PIN', () => {
-      cacheActivePins(mockPins);
-      const res = verifyPinOffline('999999');
-      expect(res.valid).toBe(false);
-      expect(res.reason).toContain('expired');
-    });
+  it('rejects expired, invalid-expiry and ambiguous PINs', () => {
+    for (const expiresAt of ['invalid', new Date(Date.now() - 1).toISOString()]) {
+      cacheActivePins(scope, [{ ...pin(), expiresAt }]);
+      expect(verifyPinOffline(scope, '123456').valid).toBe(false);
+    }
+    cacheActivePins(scope, [pin(), { ...pin(), bookingId: 'booking-b', eventId: 'event-b' }]);
+    expect(verifyPinOffline(scope, '123456').valid).toBe(false);
+    expect(verifyPinOffline(scope, 'poetics-booking:booking-a').valid).toBe(true);
+  });
 
-    it('performs offline check-in and enqueues sync mutation', () => {
-      cacheActivePins(mockPins);
-      const checkinSuccess = checkinPinOffline('123456', 'pod-3');
-
-      expect(checkinSuccess).toBe(true);
-
-      // Verify cached record is updated
-      const cache = getOfflinePinCache();
-      expect(cache['123456'].isCheckedIn).toBe(true);
-      expect(cache['123456'].podId).toBe('pod-3');
-      expect(cache['123456'].checkedInAt).toBeDefined();
-
-      // Subsequent verify fails with already checked in
-      const secondVerify = verifyPinOffline('123456');
-      expect(secondVerify.valid).toBe(false);
-      expect(secondVerify.reason).toContain('already checked in');
-
-      // Verify an offline mutation was enqueued
-      const queue = getOfflineQueue();
-      expect(queue).toHaveLength(1);
-      expect(queue[0].type).toBe('guest_checkin');
-      expect(queue[0].entityId).toBe('123456');
-      expect((queue[0].payload as { podId?: string }).podId).toBe('pod-3');
-    });
+  it('expires passes at venue midnight even while the browser date and TTL remain valid', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-10-13T20:30:00Z'));
+      cacheActivePins(scope, [{ ...pin(), timeZone: 'Europe/Athens', eventDate: '2026-10-13', expiresAt: '2026-10-14T04:30:00Z' }]);
+      expect(verifyPinOffline(scope, '123456').valid).toBe(true);
+      vi.setSystemTime(new Date('2026-10-13T21:01:00Z'));
+      expect(verifyPinOffline(scope, '123456').reason).toMatch(/not for today at the venue/);
+    } finally { vi.useRealTimers(); }
   });
 });

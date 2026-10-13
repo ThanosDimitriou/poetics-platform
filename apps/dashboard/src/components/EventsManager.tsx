@@ -70,6 +70,7 @@ import { useEventPods } from '@/hooks/useEventPods';
 import { useEventExperiences } from '@/hooks/useEventExperiences';
 import { EventConfigDialog } from './EventConfigDialog';
 import { MultiDayEventDialog } from './MultiDayEventDialog';
+import { SeriesTimeZoneDialog } from './SeriesTimeZoneDialog';
 import { EventCalendarView } from './EventCalendarView';
 import { cn } from '@/lib/utils';
 
@@ -88,6 +89,7 @@ export function EventsManager({ onViewInTimeslots }: EventsManagerProps) {
     deleteEvent,
     cloneEvent,
     createEventSeries,
+    updateSeriesTimeZone,
     renameEventSeries,
     setActiveEvent,
   } = useEvents();
@@ -105,6 +107,7 @@ export function EventsManager({ onViewInTimeslots }: EventsManagerProps) {
   const [showEventDialog, setShowEventDialog] = useState(false);
   const [showMultiDayDialog, setShowMultiDayDialog] = useState(false);
   const [editingEvent, setEditingEvent] = useState<TimeslotEvent | null>(null);
+  const [editingZoneSeries, setEditingZoneSeries] = useState<EventSeries | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'event' | 'series'; id: string; name: string } | null>(null);
   const [renamingSeries, setRenamingSeries] = useState<{ id: string; name: string } | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -424,7 +427,12 @@ export function EventsManager({ onViewInTimeslots }: EventsManagerProps) {
                       </div>
                     </TableCell>
                     <TableCell>{format(new Date(event.event_date), 'EEE, MMM d, yyyy')}</TableCell>
-                    <TableCell>{event.start_time} - {event.end_time}</TableCell>
+                    <TableCell>
+                      <div>{event.start_time} - {event.end_time}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {event.time_zone || 'Zone unconfigured · public booking disabled'}
+                      </div>
+                    </TableCell>
                     <TableCell>{event.slot_duration_minutes}min</TableCell>
                     <TableCell>{getStatusBadge(getComputedStatus(event))}</TableCell>
                     <TableCell>
@@ -443,6 +451,11 @@ export function EventsManager({ onViewInTimeslots }: EventsManagerProps) {
                             <Edit className="h-4 w-4 mr-2" />
                             Edit
                           </DropdownMenuItem>
+                          {event.series_id && (
+                            <DropdownMenuItem onClick={() => setEditingZoneSeries(series.find(item => item.id === event.series_id) ?? null)}>
+                              Set Series Time Zone
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem onClick={() => handleCloneEvent(event)}>
                             <Copy className="h-4 w-4 mr-2" />
                             Clone
@@ -483,6 +496,7 @@ export function EventsManager({ onViewInTimeslots }: EventsManagerProps) {
       />
 
       {/* Multi-Day Event Dialog */}
+      <SeriesTimeZoneDialog series={editingZoneSeries} onClose={() => setEditingZoneSeries(null)} onSave={updateSeriesTimeZone} />
       <MultiDayEventDialog
         open={showMultiDayDialog}
         onOpenChange={setShowMultiDayDialog}

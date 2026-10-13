@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -33,7 +33,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   });
   return (
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{children}</MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{children}</MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -74,9 +74,39 @@ const mockBookings = [
   },
 ];
 
+function mockDownload() {
+  const downloads: { href: string; filename: string }[] = [];
+  const createObjectURL = vi.fn((_blob: Blob) => 'blob:test');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = revokeObjectURL;
+  });
+  // Downloads are a browser boundary; inspect the anchor without asking jsdom
+  // to navigate to a blob URL (navigation is not implemented there).
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    downloads.push({ href: this.href, filename: this.download });
+  });
+  return { downloads, createObjectURL, revokeObjectURL };
+}
+
+function readBlob(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
 describe('GuestsManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('KPI "Unique Guests": 3 bookings, 2 emails identical => unique = 2', async () => {
@@ -169,11 +199,7 @@ describe('GuestsManager', () => {
   });
 
   it('"Export CSV" button click triggers download', async () => {
-    const createObjectURL = vi.fn(() => 'blob:test');
-    const revokeObjectURL = vi.fn();
-    const click = vi.fn();
-    window.URL.createObjectURL = createObjectURL;
-    window.URL.revokeObjectURL = revokeObjectURL;
+    const { downloads, createObjectURL, revokeObjectURL } = mockDownload();
 
     const supabase = await import('@/integrations/supabase/client').then(m => m.supabase);
     (supabase.from as any).mockImplementation((table: string) => ({
@@ -186,19 +212,18 @@ describe('GuestsManager', () => {
     }));
 
     render(<GuestsManager />, { wrapper: Wrapper });
-    await waitFor(() => {
-      expect(screen.getByText(/export csv/i)).toBeDefined();
-    });
-    const exportBtn = screen.getByText(/export csv/i).closest('button');
-    if (exportBtn) {
-      await userEvent.click(exportBtn);
-      expect(createObjectURL).toHaveBeenCalled();
-    }
+    expect(await screen.findByText('Bob')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /export csv/i }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(downloads).toEqual([{ href: 'blob:test', filename: expect.stringMatching(/^guests-\d{4}-\d{2}-\d{2}\.csv$/) }]);
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:test');
+    const csv = await readBlob(createObjectURL.mock.calls[0][0]);
+    expect(csv).toContain('alice@test.com');
+    expect(csv).toContain('bob@test.com');
   });
 
   it('"Export Email List" deduplicates by email', async () => {
-    const createObjectURL = vi.fn(() => 'blob:test');
-    window.URL.createObjectURL = createObjectURL;
+    const { downloads, createObjectURL, revokeObjectURL } = mockDownload();
 
     const supabase = await import('@/integrations/supabase/client').then(m => m.supabase);
     (supabase.from as any).mockImplementation((table: string) => ({
@@ -211,13 +236,13 @@ describe('GuestsManager', () => {
     }));
 
     render(<GuestsManager />, { wrapper: Wrapper });
-    await waitFor(() => {
-      expect(screen.getByText(/export email list/i)).toBeDefined();
-    });
-    const emailBtn = screen.getByText(/export email list/i).closest('button');
-    if (emailBtn) {
-      await userEvent.click(emailBtn);
-      expect(createObjectURL).toHaveBeenCalled();
-    }
+    expect(await screen.findByText('Bob')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /export email list/i }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(downloads).toEqual([{ href: 'blob:test', filename: expect.stringMatching(/^email-list-\d{4}-\d{2}-\d{2}\.csv$/) }]);
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:test');
+    const csv = await readBlob(createObjectURL.mock.calls[0][0]);
+    expect(csv.match(/alice@test\.com/g)).toHaveLength(1);
+    expect(csv.match(/bob@test\.com/g)).toHaveLength(1);
   });
 });

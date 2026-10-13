@@ -12,6 +12,7 @@ import { useExperiences } from '@/hooks/useExperiences';
 import { usePodPlayback } from '@/hooks/usePodPlayback';
 import { enqueueDeviceCommandForPod, DeviceCommand } from '@/lib/deviceCommands';
 import { useToast } from '@/hooks/use-toast';
+import { useOrganizationId } from '@/hooks/useOrganization';
 
 interface PodOverviewSidebarProps {
   pods: Pod[];
@@ -43,6 +44,7 @@ function PodControlCard({
   onClearPod?: (podId: string) => void;
 }) {
   const { toast } = useToast();
+  const organizationId = useOrganizationId();
 
   const isOnline = info?.isOnline ?? false;
   const telemetry = info?.telemetry ?? null;
@@ -64,10 +66,16 @@ function PodControlCard({
   const progress = playback?.progress ?? 0;
   const remaining = playback?.remainingSeconds ?? 0;
 
-  const sendCommand = (command: DeviceCommand, payload: Record<string, unknown> = {}) => {
+  const sendCommand = async (command: DeviceCommand, payload: Record<string, unknown> = {}) => {
     if (!info) return;
-    void enqueueDeviceCommandForPod(pod.id, command, payload, operatorName);
-    toast({ title: `${pod.name}`, description: `Sent “${command}” to headset` });
+    try {
+      const delivery = await enqueueDeviceCommandForPod(pod.id, command, payload, operatorName, organizationId);
+      toast({ title: pod.name, description: delivery.status === 'queued'
+        ? `“${command}” queued. Awaiting headset confirmation.`
+        : 'No headset paired; no command was sent.' });
+    } catch (error) {
+      toast({ title: 'Command could not be queued', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
+    }
   };
 
   // Label shown to operators — surface a stalled headset instead of a false "playing".

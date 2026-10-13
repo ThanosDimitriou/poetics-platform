@@ -1,10 +1,13 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Pod, PodStatus } from '@/types/pod';
 import { useToast } from '@/hooks/use-toast';
 import { useSharedRealtimeChannel } from '@/hooks/useSharedRealtimeChannel';
 import { useOrganizationId } from '@/hooks/useOrganization';
+import { useOfflineQueue, useOfflineScope } from '@/hooks/useOfflineScope';
+import { enqueueOfflineMutation, getOfflineQueue } from '@/lib/offlineQueue';
+import { isNetworkFailure, NetworkUnavailableError } from '@/lib/networkFailure';
 
 interface UsePodsOptions {
   onPodError?: (pod: Pod) => void;
@@ -26,8 +29,9 @@ export function usePods(options: UsePodsOptions = {}) {
   const queryClient = useQueryClient();
   const organizationId = useOrganizationId();
   const { toast } = useToast();
-  const [isConnected, setIsConnected] = useState(true);
-  const [pendingUpdates, setPendingUpdates] = useState<Map<string, Partial<Pod>>>(new Map());
+  const [isConnected, setIsConnected] = useState(navigator.onLine);
+  const offlineScope = useOfflineScope();
+  const offlineQueue = useOfflineQueue();
   const previousPodsRef = useRef<Map<string, PodStatus>>(new Map());
   const onPodErrorRef = useRef(onPodError);
 
@@ -35,7 +39,7 @@ export function usePods(options: UsePodsOptions = {}) {
     onPodErrorRef.current = onPodError;
   }, [onPodError]);
 
-  const { data: pods = [], isLoading: loading } = useQuery({
+  const { data: serverPods, isLoading: loading, isSuccess, dataUpdatedAt } = useQuery({
     queryKey: ['pods', organizationId],
     queryFn: () => fetchPodsFromDB(organizationId!),
     enabled: !!organizationId,
@@ -47,6 +51,11 @@ export function usePods(options: UsePodsOptions = {}) {
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
   });
+  useEffect(() => { if (isSuccess && navigator.onLine) setIsConnected(true); }, [isSuccess, dataUpdatedAt]);
+  const pods = useMemo(() => (serverPods || []).map(pod => {
+    const edits = offlineQueue.filter(m => m.type === 'pod_update' && m.entityId === pod.id);
+    return edits.reduce<Pod>((current, m) => m.type === 'pod_update' ? ({ ...current, ...m.payload }) : current, pod);
+  }), [serverPods, offlineQueue]);
 
   // Check for error state transitions when pods data changes
   useEffect(() => {
@@ -90,26 +99,10 @@ export function usePods(options: UsePodsOptions = {}) {
     }},
   ]);
 
-  const syncPendingUpdates = useCallback(async () => {
-    for (const [id, updates] of pendingUpdates) {
-      try {
-        await supabase.from('pods').update(updates).eq('id', id);
-        setPendingUpdates(prev => {
-          const next = new Map(prev);
-          next.delete(id);
-          return next;
-        });
-      } catch (error) {
-        console.error('Error syncing update:', error);
-      }
-    }
-  }, [pendingUpdates]);
-
   // Online/offline handlers
   useEffect(() => {
     const handleOnline = () => {
       setIsConnected(true);
-      void syncPendingUpdates();
     };
     const handleOffline = () => setIsConnected(false);
 
@@ -120,26 +113,36 @@ export function usePods(options: UsePodsOptions = {}) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [syncPendingUpdates]);
+  }, []);
 
   const updatePod = async (id: string, updates: Partial<Pod>) => {
+    if (!organizationId) throw new Error('Select an organization before updating pods.');
+    if (!navigator.onLine || getOfflineQueue(offlineScope).some(m => m.entityId === id)) {
+      if (!offlineScope) throw new Error('Sign in before saving offline changes.');
+      try {
+        enqueueOfflineMutation(offlineScope, 'pod_update', id, updates);
+      } catch (error) {
+        const message = error instanceof Error && error.name !== 'ZodError' ? error.message : 'This action requires a connection and an empty pending queue.';
+        toast({ title: 'Change not saved', description: message, variant: 'destructive' });
+        throw new Error(message);
+      }
+      toast({ title: 'Saved on this station', description: 'Pending synchronization with the server.' });
+      window.dispatchEvent(new Event('poetics:offline_retry'));
+      return;
+    }
     // Optimistic update via query cache
+    const previous = queryClient.getQueryData<Pod[]>(['pods', organizationId]);
     queryClient.setQueryData<Pod[]>(['pods', organizationId], (old) =>
       (old || []).map(pod =>
         pod.id === id ? { ...pod, ...updates, updated_at: new Date().toISOString() } : pod
       )
     );
 
-    if (!navigator.onLine) {
-      setPendingUpdates(prev => new Map(prev).set(id, updates));
-      toast({ title: "Offline", description: "Changes will sync when you're back online" });
-      return;
-    }
-
     const startedAt = performance.now();
     const updateKeys = Object.keys(updates).join(',');
     try {
-      const { error } = await supabase.from('pods').update(updates).eq('id', id);
+      const { error, status } = await supabase.from('pods').update(updates).eq('id', id).eq('organization_id', organizationId).select('id').single();
+      if (status >= 502 && status <= 504) throw new NetworkUnavailableError();
       if (error) throw error;
 
       const elapsedMs = Math.round(performance.now() - startedAt);
@@ -154,10 +157,24 @@ export function usePods(options: UsePodsOptions = {}) {
         );
       }
     } catch (error) {
+      queryClient.setQueryData(['pods', organizationId], previous);
+      if (offlineScope && isNetworkFailure(error)) {
+        // A working LAN does not imply a working WAN. Only safe record edits
+        // pass the queue schema; playback/control fields remain online-only.
+        try {
+          enqueueOfflineMutation(offlineScope, 'pod_update', id, updates);
+          setIsConnected(false);
+          toast({ title: 'Saved on this station', description: 'Server unreachable. Pending synchronization.' });
+          return;
+        } catch (storageError) {
+          if (!(storageError instanceof Error) || storageError.name !== 'ZodError') throw storageError;
+        }
+      }
       const elapsedMs = Math.round(performance.now() - startedAt);
       console.error(`[perf] updatePod ❌ failed after ${elapsedMs}ms`, error);
       toast({ title: "Error", description: "Failed to update pod", variant: "destructive" });
       invalidate();
+      throw error;
     }
   };
 
@@ -211,7 +228,8 @@ export function usePods(options: UsePodsOptions = {}) {
 
   const deletePod = async (id: string) => {
     try {
-      const { error } = await supabase.from('pods').delete().eq('id', id);
+      if (!organizationId) throw new Error('Select an organization first.');
+      const { error } = await supabase.from('pods').delete().eq('id', id).eq('organization_id', organizationId);
       if (error) throw error;
       toast({ title: "Pod deleted", description: "Pod has been removed" });
       invalidate();
@@ -237,7 +255,7 @@ export function usePods(options: UsePodsOptions = {}) {
     try {
       const results = await Promise.all(
         updates.map(u =>
-          supabase.from('pods').update({ sort_order: u.sort_order }).eq('id', u.id)
+          supabase.from('pods').update({ sort_order: u.sort_order }).eq('id', u.id).eq('organization_id', organizationId!)
         )
       );
       const firstError = results.find(r => r.error)?.error;
@@ -255,7 +273,7 @@ export function usePods(options: UsePodsOptions = {}) {
     pods,
     loading,
     isConnected,
-    hasPendingUpdates: pendingUpdates.size > 0,
+    hasPendingUpdates: offlineQueue.length > 0,
     updatePod,
     addPod,
     getNextPodCode,

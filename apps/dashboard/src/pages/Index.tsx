@@ -9,6 +9,8 @@ import { DashboardSkeleton, MobileDashboardSkeleton } from '@/components/Dashboa
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Dashboard } from './Dashboard';
 import { NoAccessPage } from './NoAccessPage';
+import { OfflineProvider } from '@/hooks/useOfflineScope';
+import { CommandOutcomesProvider } from '@/hooks/useCommandOutcomes';
 
 // Pre-auth/initial validation: minimal centered spinner (no layout to mimic yet)
 const AuthSpinner = () => (
@@ -84,7 +86,9 @@ const Index = () => {
 
   return (
     <OrganizationProvider value={organizationId}>
+      <OfflineProvider organizationId={organizationId!} userId={user!.id}>
       <PodDevicesProvider>
+        <CommandOutcomesProvider>
         <Dashboard
           operatorName={operatorName}
           operatorMode={operatorMode}
@@ -95,7 +99,9 @@ const Index = () => {
           userId={user?.id || null}
           isPlatformOwner={isPlatformOwner}
         />
+        </CommandOutcomesProvider>
       </PodDevicesProvider>
+      </OfflineProvider>
     </OrganizationProvider>
   );
 };

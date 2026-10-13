@@ -7,6 +7,8 @@ import { useEventExperiences } from '@/hooks/useEventExperiences';
 import { useTimeslots, TimeslotReservation } from '@/hooks/useTimeslots';
 import { usePodPlayback } from '@/hooks/usePodPlayback';
 import { usePodControlActions, PodControlActions } from '@/hooks/usePodControlActions';
+import { usePodActionFeedback } from '@/hooks/usePodActionFeedback';
+import type { DeviceCommandDelivery } from '@/lib/deviceCommands';
 import { Pod } from '@/types/pod';
 import { Card, CardContent } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
@@ -27,6 +29,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { CompactPodRow, PodScheduleEntry } from '@/components/CompactPodRow';
+import { CommandOutcomeStatus } from '@/components/CommandOutcomeStatus';
 import { VirtualizedPodGrid } from '@/components/VirtualizedPodGrid';
 import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/hooks/use-toast';
@@ -254,34 +257,38 @@ export function ControlCenterPage({ operatorName, onManageDevices }: ControlCent
   const onlineSelected = selectedPods.filter((p) => byPodId.get(p.id)?.isOnline);
   const offlineCount = selectedPods.length - onlineSelected.length;
 
+  const runBulk = async (targets: Pod[], action: (pod: Pod) => Promise<DeviceCommandDelivery | void>, title: string) => {
+    const results = await Promise.allSettled(targets.map(action));
+    const failed = results.filter((r) => r.status === 'rejected');
+    const unpaired = results.filter((r) => r.status === 'fulfilled' && r.value && r.value.status === 'unpaired').length;
+    const succeeded = results.length - failed.length - unpaired;
+    const firstError = failed.find((r) => r.status === 'rejected')?.reason;
+    toast({
+      title: failed.length ? `${title}: ${failed.length} failed` : title,
+      description: `${succeeded} saved${unpaired ? ` · ${unpaired} unpaired (manual only)` : ''}${offlineCount ? ` · ${offlineCount} headset(s) offline` : ''}. ${firstError instanceof Error ? firstError.message : 'Commands await headset confirmation.'}`,
+      variant: failed.length ? 'destructive' : 'default',
+    });
+  };
   const bulkLaunch = () => {
     const exp = availableExperiences.find((e) => e.id === bulkExpId);
     if (!exp) { toast({ title: 'Pick an experience first' }); return; }
-    onlineSelected.forEach((p) => actions.launch(p, exp));
-    toast({
-      title: '🚀 Bulk launch',
-      description: `${exp.name} on ${onlineSelected.length} pod${onlineSelected.length === 1 ? '' : 's'}${offlineCount ? ` · ${offlineCount} offline skipped` : ''}`,
-    });
+    void runBulk(onlineSelected, (p) => actions.launch(p, exp), 'Launch requests');
   };
   const bulkStop = () => {
-    selectedPods.forEach((p) => actions.stop(p));
-    toast({ title: '⏹ Stopped', description: `${selectedPods.length} pod${selectedPods.length === 1 ? '' : 's'} reset to idle` });
+    void runBulk(selectedPods, actions.stop, 'Stop requests');
   };
   const bulkPause = () => {
-    onlineSelected.forEach((p) => actions.pause(p));
-    toast({ title: '⏸ Paused', description: `${onlineSelected.length} pod${onlineSelected.length === 1 ? '' : 's'}` });
+    void runBulk(onlineSelected, actions.pause, 'Pause requests');
   };
   const bulkResume = () => {
-    onlineSelected.forEach((p) => actions.resume(p));
-    toast({ title: '▶ Resumed', description: `${onlineSelected.length} pod${onlineSelected.length === 1 ? '' : 's'}` });
+    void runBulk(onlineSelected, actions.resume, 'Resume requests');
   };
   const bulkVolumeCommit = (level: number) => {
     setBulkVolume(level);
-    onlineSelected.forEach((p) => actions.setVolume(p, level));
+    void runBulk(onlineSelected, (p) => actions.setVolume(p, level), 'Volume requests');
   };
   const bulkKiosk = (enabled: boolean) => {
-    selectedPods.forEach((p) => actions.setKiosk(p, enabled));
-    toast({ title: `Kiosk ${enabled ? 'enabled' : 'disabled'}`, description: `${selectedPods.length} pod${selectedPods.length === 1 ? '' : 's'}` });
+    void runBulk(selectedPods, (p) => actions.setKiosk(p, enabled), `Kiosk ${enabled ? 'enable' : 'disable'} requests`);
   };
 
   return (
@@ -571,7 +578,7 @@ interface CardProps {
 }
 
 function HeadsetControlCard({ pod, device, experiences, schedule, actions, selected, onToggleSelect, showSelect = true }: CardProps) {
-  const { toast } = useToast();
+  const feedback = usePodActionFeedback();
   const playback = usePodPlayback(pod);
   const [selectedExpId, setSelectedExpId] = useState<string>('');
   const [volume, setVolume] = useState<number>(60);
@@ -602,15 +609,14 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
 
   const handleLaunch = () => {
     if (!selectedExp) return;
-    actions.launch(pod, selectedExp);
-    toast({ title: '🚀 Launched', description: `${selectedExp.name} on ${pod.name}` });
+    void feedback(() => actions.launch(pod, selectedExp), 'Launch requested', `${selectedExp.name} queued for ${pod.name}. Awaiting headset confirmation.`);
   };
-  const handleStop = () => { actions.stop(pod); toast({ title: '⏹ Stopped', description: `${pod.name} returned to idle` }); };
-  const handlePause = () => { actions.pause(pod); toast({ title: '⏸ Paused', description: `Paused ${pod.name}` }); };
-  const handleResume = () => { actions.resume(pod); toast({ title: '▶ Resumed', description: `Resumed ${pod.name}` }); };
+  const handleStop = () => { void feedback(() => actions.stop(pod), 'Stop requested', pod.name); };
+  const handlePause = () => { void feedback(() => actions.pause(pod), 'Pause requested', pod.name); };
+  const handleResume = () => { void feedback(() => actions.resume(pod), 'Resume requested', pod.name); };
   
   
-  const handleVolumeCommit = (level: number) => { setVolume(level); actions.setVolume(pod, level); };
+  const handleVolumeCommit = (level: number) => { setVolume(level); void feedback(() => actions.setVolume(pod, level)); };
 
   const kiosk = pod.kiosk_mode;
 
@@ -685,6 +691,7 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
           </div>
         </div>
 
+        <CommandOutcomeStatus deviceId={device.device.id} className="px-4 pb-3" />
         {/* Body — split: controls (3/4) + today's schedule (1/4) */}
         <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-5 gap-4 px-4 pb-3">
           {/* Left column — live state + controls */}
@@ -754,7 +761,7 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
                   </p>
                   <Select
                     value={pod.staged_experience_id ?? '__none__'}
-                    onValueChange={(v) => actions.setStaged(pod, v === '__none__' ? null : v)}
+                    onValueChange={(v) => { void feedback(() => actions.setStaged(pod, v === '__none__' ? null : v)); }}
                   >
                     <SelectTrigger className="h-auto w-full bg-foreground/5 border-border rounded-lg p-3 [&>svg]:hidden">
                       <div className="flex items-center justify-between w-full gap-3">
@@ -943,7 +950,7 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
                 </div>
                 <Switch
                   checked={pod.subtitle_enabled}
-                  onCheckedChange={(c) => actions.setSubtitles(pod, { enabled: c })}
+                  onCheckedChange={(c) => { void feedback(() => actions.setSubtitles(pod, { enabled: c })); }}
                   aria-label="Toggle subtitles"
                 />
               </div>
@@ -960,7 +967,7 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
                     <Select
                       value={pod.subtitle_language || 'auto'}
                       onValueChange={(v) =>
-                        actions.setSubtitles(pod, { enabled: true, language: v === 'auto' ? null : v })
+                        void feedback(() => actions.setSubtitles(pod, { enabled: true, language: v === 'auto' ? null : v }))
                       }
                     >
                       <SelectTrigger className="h-8 w-full bg-foreground/5 border-border text-xs">
@@ -1027,7 +1034,7 @@ function HeadsetControlCard({ pod, device, experiences, schedule, actions, selec
                 <p className="text-[10px] text-muted-foreground/60 leading-tight">No manual launch required</p>
               </div>
             </div>
-            <Switch checked={pod.kiosk_mode} onCheckedChange={(c) => actions.setKiosk(pod, c)} />
+            <Switch checked={pod.kiosk_mode} onCheckedChange={(c) => { void feedback(() => actions.setKiosk(pod, c)); }} />
           </div>
         </div>
       </CardContent>

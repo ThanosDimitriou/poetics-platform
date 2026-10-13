@@ -3,7 +3,12 @@ import { cn } from '@/lib/utils';
 import { Activity, Radio, RadioTower, AlertTriangle, Loader2, WifiOff, KeyRound, Clock, Layers } from 'lucide-react';
 import { usePodLiveChannel, type PodLiveStatus, type PodLiveAuthState } from '@/hooks/usePodLiveChannel';
 import { usePodDevices } from '@/hooks/usePodDevices';
-import { getOfflineQueue } from '@/lib/offlineQueue';
+import { removeOfflineMutation } from '@/lib/offlineQueue';
+import { useOfflineQueue, useOfflineScope } from '@/hooks/useOfflineScope';
+import { DEVICE_CLOCK_SKEW_MS } from '@/lib/deviceFreshness';
+import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '@/components/ui/alert-dialog';
 import {
   Popover,
   PopoverContent,
@@ -53,55 +58,36 @@ export function RealtimeHealthIndicator({
   hasPendingUpdates = false,
 }: RealtimeHealthIndicatorProps) {
   const { byPodId } = usePodDevices();
-  const { status, lastTelemetryAt, presence, authState, lastTokenCheckAt } = usePodLiveChannel(byPodId.size > 0);
+  const { status, presence, authState, lastTokenCheckAt } = usePodLiveChannel(byPodId.size > 0);
   const [now, setNow] = useState(Date.now());
-  const [offlineCount, setOfflineCount] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return getOfflineQueue().length;
-    }
-    return 0;
-  });
+  const scope = useOfflineScope();
+  const queue = useOfflineQueue();
+  const offlineCount = queue.length;
+  const blocked = queue.find(m => m.lastError);
 
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(i);
   }, []);
 
-  useEffect(() => {
-    const handleQueueChange = () => {
-      setOfflineCount(getOfflineQueue().length);
-    };
-    window.addEventListener('poetics:offline_queue_changed', handleQueueChange);
-    window.addEventListener('poetics:offline_queue_flushed', handleQueueChange);
-    return () => {
-      window.removeEventListener('poetics:offline_queue_changed', handleQueueChange);
-      window.removeEventListener('poetics:offline_queue_flushed', handleQueueChange);
-    };
-  }, []);
-
   const meta = STATUS_META[status];
   const authMeta = AUTH_META[authState];
   const tokenCheckAgoMs = lastTokenCheckAt != null ? now - lastTokenCheckAt : null;
-  const telemetryAgoMs = lastTelemetryAt != null ? now - lastTelemetryAt : null;
-  // Headsets only broadcast `telemetry` while playing (or on a state change) —
-  // see docs/headset-realtime-spec.md §5. An idle pod sends presence but no
-  // telemetry stream, so "no telemetry" is only a real problem when a pod is
-  // actually playing. Otherwise it's expected and must not read as an alarm.
-  const anyPlaying = Array.from(presence.values()).some(
-    (p) => p.playback_state === 'playing' || p.playback_state === 'loading',
-  );
-  // Stale only matters during playback: telemetry should arrive ~1s while
-  // playing, so 10s of silence mid-playback means the fast path isn't landing.
-  const telemetryStale = anyPlaying && telemetryAgoMs != null && telemetryAgoMs > 10_000;
+  const heartbeatAges = Array.from(byPodId.values()).map(info => info.telemetryStaleMs)
+    .filter(age => Number.isFinite(age) && age >= -DEVICE_CLOCK_SKEW_MS).map(age => Math.max(0, age));
+  const telemetryAgoMs = heartbeatAges.length ? Math.min(...heartbeatAges) : null;
+  // Telemetry is authenticated through HTTP heartbeats. Device broadcasts on
+  // the shared control channel are intentionally disallowed by its RLS policy.
+  const anyPlaying = Array.from(byPodId.values()).some(info =>
+    info.telemetry?.playback_state === 'playing' || info.telemetry?.playback_state === 'loading');
+  const telemetryStale = anyPlaying && telemetryAgoMs != null && telemetryAgoMs > 45_000;
   const effectiveLiveDevices = Array.from(byPodId.values()).filter((info) => info.isOnline || info.telemetryStaleMs < 12_000).length;
 
   // The compact trigger reflects the most urgent state first:
   // syncing > browser offline > realtime channel status.
-  const triggerLabel = hasPendingUpdates
-    ? 'Syncing'
-    : !isConnected
+  const triggerLabel = !isConnected
       ? (offlineCount > 0 ? `Offline (${offlineCount})` : 'Offline')
-      : (offlineCount > 0 ? `Queue (${offlineCount})` : 'Realtime');
+      : (offlineCount > 0 ? `Pending (${offlineCount})` : hasPendingUpdates ? 'Syncing' : 'Realtime');
   const triggerText = hasPendingUpdates
     ? 'text-status-inactive'
     : !isConnected
@@ -156,7 +142,7 @@ export function RealtimeHealthIndicator({
                     : 'text-status-error',
               )}
             >
-              {hasPendingUpdates
+              {offlineCount > 0 ? (blocked ? 'Needs review' : 'Pending sync') : hasPendingUpdates
                 ? 'Syncing…'
                 : isConnected
                   ? 'Up to date'
@@ -205,7 +191,7 @@ export function RealtimeHealthIndicator({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-muted-foreground">
               <Activity className="h-3.5 w-3.5" />
-              Live telemetry
+              Last heartbeat
             </span>
             <span
               className={cn(
@@ -221,8 +207,8 @@ export function RealtimeHealthIndicator({
                 ? formatAgo(telemetryAgoMs!)
                 : telemetryAgoMs != null
                   ? formatAgo(telemetryAgoMs)
-                  : effectiveLiveDevices > 0
-                    ? 'Idle — streams on play'
+                    : effectiveLiveDevices > 0
+                      ? 'Awaiting heartbeat'
                     : 'None yet'}
             </span>
           </div>
@@ -271,11 +257,34 @@ export function RealtimeHealthIndicator({
             </span>
           </div>
 
+          {offlineCount > 0 && (
+            <div className="flex flex-col gap-2">
+              {blocked && <Alert variant="destructive">
+                <AlertTitle>Change needs review</AlertTitle>
+                <AlertDescription>{blocked.type.replace(/_/g, ' ')} · {blocked.entityId}: {blocked.lastError}</AlertDescription>
+              </Alert>}
+              <Button variant="outline" size="sm" disabled={!isConnected} onClick={() => window.dispatchEvent(new Event('poetics:offline_retry'))}>Retry synchronization</Button>
+              {blocked && scope && <AlertDialog>
+                <AlertDialogTrigger asChild><Button variant="ghost" size="sm">Discard blocked change</Button></AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Discard this unsynchronized change?</AlertDialogTitle>
+                    <AlertDialogDescription>This removes the local change for {blocked.entityId}. Check the server record before admitting a guest again. Other queued changes are kept.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Keep change</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => { removeOfflineMutation(scope, blocked.id); window.dispatchEvent(new Event('poetics:offline_retry')); }}>Discard change</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>}
+            </div>
+          )}
+
           {status === 'connected' && presence.size === 0 && effectiveLiveDevices > 0 && (
             <div className="mt-1 flex items-start gap-2 rounded-md bg-status-inactive/10 px-2.5 py-2 text-xs text-status-inactive">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              A device is online via the database heartbeat but is not joined to the
-              live channel — the headset isn't on the realtime fast path.
+              A device is online but has not joined the control channel. Commands
+              are delivered through authenticated heartbeat polling.
             </div>
           )}
         </div>
@@ -283,7 +292,7 @@ export function RealtimeHealthIndicator({
         {telemetryStale && status === 'connected' && (
           <div className="mt-3 flex items-start gap-2 rounded-md bg-status-error/10 px-2.5 py-2 text-xs text-status-error">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            A pod is playing but no live telemetry is arriving — falling back to database updates.
+              Playback telemetry is stale. Confirm headset connectivity before issuing another launch.
           </div>
         )}
       </PopoverContent>

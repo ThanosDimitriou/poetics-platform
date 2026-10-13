@@ -1,3 +1,8 @@
+// Additive synchronization with unapplied migrations 20261013041627 and
+// 20261013044622: event/booking timezone columns, assignment revision and
+// dashboard scheduling RPC signatures.
+// Full CLI regeneration requires a running local Supabase database (unavailable
+// during this repair); regenerate all types after applying migrations locally.
 export type Json =
   | string
   | number
@@ -145,6 +150,7 @@ export type Database = {
           organization_id: string | null
           pod_id: string | null
           reservation_id: string | null
+          slot_starts_at: string | null
           status: string
           timeslot: string
         }
@@ -162,6 +168,7 @@ export type Database = {
           organization_id?: string | null
           pod_id?: string | null
           reservation_id?: string | null
+          slot_starts_at?: string | null
           status?: string
           timeslot: string
         }
@@ -179,6 +186,7 @@ export type Database = {
           organization_id?: string | null
           pod_id?: string | null
           reservation_id?: string | null
+          slot_starts_at?: string | null
           status?: string
           timeslot?: string
         }
@@ -703,6 +711,10 @@ export type Database = {
           model: string
           organization_id: string
           pair_code: string | null
+          pair_code_expires_at: string | null
+          pairing_pod_id: string | null
+          retired_at: string | null
+          replaced_by_device_id: string | null
           paired_at: string | null
           pod_id: string | null
           serial: string | null
@@ -719,6 +731,10 @@ export type Database = {
           model?: string
           organization_id: string
           pair_code?: string | null
+          pair_code_expires_at?: string | null
+          pairing_pod_id?: string | null
+          retired_at?: string | null
+          replaced_by_device_id?: string | null
           paired_at?: string | null
           pod_id?: string | null
           serial?: string | null
@@ -735,6 +751,10 @@ export type Database = {
           model?: string
           organization_id?: string
           pair_code?: string | null
+          pair_code_expires_at?: string | null
+          pairing_pod_id?: string | null
+          retired_at?: string | null
+          replaced_by_device_id?: string | null
           paired_at?: string | null
           pod_id?: string | null
           serial?: string | null
@@ -971,6 +991,7 @@ export type Database = {
       }
       timeslot_assignments: {
         Row: {
+          revision: number
           created_at: string
           event_id: string | null
           id: string
@@ -981,6 +1002,7 @@ export type Database = {
           timeslot: string
         }
         Insert: {
+          revision?: number
           created_at?: string
           event_id?: string | null
           id?: string
@@ -991,6 +1013,7 @@ export type Database = {
           timeslot: string
         }
         Update: {
+          revision?: number
           created_at?: string
           event_id?: string | null
           id?: string
@@ -1100,6 +1123,7 @@ export type Database = {
           slot_duration_minutes: number
           start_time: string
           status: string
+          time_zone: string | null
           updated_at: string
         }
         Insert: {
@@ -1121,6 +1145,7 @@ export type Database = {
           slot_duration_minutes?: number
           start_time: string
           status?: string
+          time_zone?: string | null
           updated_at?: string
         }
         Update: {
@@ -1142,6 +1167,7 @@ export type Database = {
           slot_duration_minutes?: number
           start_time?: string
           status?: string
+          time_zone?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -1204,6 +1230,28 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      issue_device_pair_code: {
+        Args: { p_organization_id: string; p_pod_id?: string | null; p_model?: string; p_device_id?: string | null }
+        Returns: Json
+      }
+      // Additive synchronization with 20261013044622_atomic_dashboard_scheduling.
+      set_schedule_assignment: {
+        Args: {
+          p_organization_id: string
+          p_event_id: string
+          p_reservation_id: string
+          p_from_pod_id: string
+          p_to_pod_id: string
+          p_timeslot: string | null
+          p_expected_id: string | null
+          p_expected_revision: number | null
+        }
+        Returns: Json
+      }
+      clear_event_schedule: {
+        Args: { p_organization_id: string; p_event_id: string }
+        Returns: undefined
+      }
       delete_email: {
         Args: { message_id: number; queue_name: string }
         Returns: boolean

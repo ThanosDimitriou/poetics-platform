@@ -5,29 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { CheckCircle2, AlertCircle, UserCheck, Clock, Film, Monitor, Loader2, KeyRound, ScanLine, ScanText } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { useOfflineScope } from '@/hooks/useOfflineScope';
+import { checkinPinOffline, markCachedCheckin, verifyPinOffline } from '@/lib/offlineQueue';
+import { checkinBooking, type CheckinResult } from '@/lib/offlineSync';
+import { isNetworkFailure } from '@/lib/networkFailure';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
 interface QrScannerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}
-
-interface CheckinResult {
-  success: boolean;
-  already_checked_in: boolean;
-  booking: {
-    id: string;
-    booking_code: string;
-    guest_name: string;
-    timeslot: string;
-    experience: string;
-    pod: string;
-    event_name: string;
-    event_date: string;
-    checked_in_at: string;
-  };
 }
 
 type ScanState = 'idle' | 'loading' | 'success' | 'already' | 'error';
@@ -65,6 +52,8 @@ function getErrorMessage(error: unknown, fallback: string): string {
 }
 
 export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
+  const scope = useOfflineScope();
+  const checkinInFlight = useRef(false);
   const [scanState, setScanState] = useState<ScanState>('idle');
   const [result, setResult] = useState<CheckinResult | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -95,37 +84,39 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
   }, [onOpenChange, resetState]);
 
   const handleCheckinWithData = useCallback(async (parsed: { booking_id?: string; booking_code?: string }) => {
+    if (checkinInFlight.current) return;
+    checkinInFlight.current = true;
     setScanState('loading');
     setErrorMsg('');
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      if (!accessToken) throw new Error('You must be logged in to check in guests.');
-
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const anonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-
-      const body: Record<string, string> = {};
-      if (parsed.booking_id) body.booking_id = parsed.booking_id;
-      if (parsed.booking_code) body.booking_code = parsed.booking_code;
-
-      const response = await fetch(`${supabaseUrl}/functions/v1/checkin-booking`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
-          'apikey': anonKey,
-        },
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => ({}));
-        throw new Error(errBody?.error || `Check-in failed (${response.status})`);
+      if (!scope) throw new Error('Select an organization and sign in to check in guests.');
+      const saveCachedCheckin = async () => {
+        const input = parsed.booking_id ? `poetics-booking:${parsed.booking_id}` : parsed.booking_code!;
+        const verified = verifyPinOffline(scope, input);
+        if (!verified.valid) throw new Error(verified.reason);
+        const record = await checkinPinOffline(scope, input);
+        if (!record) throw new Error('Pass could not be checked in on this station.');
+        setResult({ success: true, already_checked_in: false, offline: true, booking: {
+          id: record.bookingId, booking_code: record.pin, guest_name: record.guestName,
+          timeslot: record.timeslot || '', experience: record.experienceName || '', pod: '',
+          event_name: record.eventName || '', event_date: record.eventDate || '', checked_in_at: new Date().toISOString(),
+        } });
+        setScanState('success');
+        toast.success('Check-in saved on this station. Pending server confirmation.');
+      };
+      if (!navigator.onLine) { await saveCachedCheckin(); return; }
+      let checkinData: CheckinResult;
+      try {
+        checkinData = await checkinBooking(scope, parsed);
+      } catch (error) {
+        if (!isNetworkFailure(error)) throw error;
+        await saveCachedCheckin();
+        return;
       }
-
-      const checkinData = (await response.json()) as CheckinResult;
+      window.dispatchEvent(new Event('poetics:bookings_changed'));
+      // Cache refresh is secondary to the acknowledged server check-in.
+      try { markCachedCheckin(scope, checkinData.booking.id); } catch { /* Storage can be disabled. */ }
       setResult(checkinData);
       setScanState(checkinData.already_checked_in ? 'already' : 'success');
 
@@ -136,8 +127,10 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
       console.error('Check-in failed:', error);
       setErrorMsg(getErrorMessage(error, 'Failed to check in'));
       setScanState('error');
+    } finally {
+      checkinInFlight.current = false;
     }
-  }, []);
+  }, [scope]);
 
   // --- Camera QR Scanner ---
   useEffect(() => {
@@ -325,10 +318,10 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
                 )}
                 <div>
                   <p className="font-semibold text-foreground">
-                    {scanState === 'success' ? 'Checked In!' : 'Already Checked In'}
+                    {result.offline ? 'Saved Offline — Pending Sync' : scanState === 'success' ? 'Checked In!' : 'Already Checked In'}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {scanState === 'already'
+                    {result.offline ? 'Validated against this station’s cached pass. Other stations cannot see this check-in until synchronization.' : scanState === 'already'
                       ? `Was checked in at ${new Date(result.booking.checked_in_at).toLocaleTimeString()}`
                       : 'Guest is ready to go'}
                   </p>

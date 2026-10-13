@@ -29,6 +29,7 @@ import { QrPosterGenerator } from './QrPosterGenerator';
 import { EmptyState } from './EmptyState';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { schedulingErrorMessage } from '@/lib/schedulingErrors';
 import { useExperiences } from '@/hooks/useExperiences';
 import { useOrganizationId } from '@/hooks/useOrganization';
 import { useTimeslots } from '@/hooks/useTimeslots';
@@ -39,24 +40,34 @@ import { useEventExperiences } from '@/hooks/useEventExperiences';
 interface TimeslotViewProps {
   pods: Pod[];
   operatorMode: 'central' | 'station';
+  canEdit?: boolean;
   onRequestSetup?: (podId: string, guestName: string, film: string) => void;
   onLaunch?: (podId: string, guestName: string, film: string) => void;
   onManageEvents?: () => void;
 }
 
 
-export function TimeslotView({ pods, operatorMode, onRequestSetup, onLaunch, onManageEvents }: TimeslotViewProps) {
+export function TimeslotView({ pods, operatorMode, canEdit = operatorMode === 'central', onRequestSetup, onLaunch, onManageEvents: manageEvents }: TimeslotViewProps) {
+  const isCentralMode = canEdit && operatorMode === 'central';
+  const onManageEvents = isCentralMode ? manageEvents : undefined;
   const { activeExperiences: experiences } = useExperiences();
   const organizationId = useOrganizationId();
   const {
     events,
-    activeEvent,
+    activeEvent: sharedActiveEvent,
     eventDates,
     series,
     standalone,
     loading: eventsLoading,
     setActiveEvent
   } = useEvents();
+
+  // A station may inspect another schedule without changing the venue-wide
+  // active event (which also drives automatic pod assignment on admin clients).
+  const [viewedEventId, setViewedEventId] = useState<string | null>(null);
+  const activeEvent = !isCentralMode && viewedEventId
+    ? events.find(event => event.id === viewedEventId) ?? sharedActiveEvent
+    : sharedActiveEvent;
 
   const {
     reservations,
@@ -134,14 +145,14 @@ export function TimeslotView({ pods, operatorMode, onRequestSetup, onLaunch, onM
   const isCompleted = computedStatus === 'completed' || computedStatus === 'archived';
   const isLocked = isCompleted && !editUnlocked;
 
-  const isCentralMode = operatorMode === 'central';
   const loading = eventsLoading || reservationsLoading;
 
   // Reset unlock state when switching events
   const handleSetActiveEvent = async (eventId: string) => {
     setEditUnlocked(false);
     setBookingUrl(null);
-    await setActiveEvent(eventId);
+    if (isCentralMode) await setActiveEvent(eventId);
+    else setViewedEventId(eventId);
   };
 
   // Create config from active event
@@ -158,12 +169,17 @@ export function TimeslotView({ pods, operatorMode, onRequestSetup, onLaunch, onM
   }, [pods, getFilteredPods]);
 
   const handleAddReservation = async () => {
-    if (newName.trim()) {
+    if (isCentralMode && !isLocked && newName.trim()) {
       setIsAdding(true);
-      await addReservation(newName.trim(), newFilm.trim() || '');
-      setNewName('');
-      setNewFilm('');
-      setIsAdding(false);
+      try {
+        await addReservation(newName.trim(), newFilm.trim() || '');
+        setNewName('');
+        setNewFilm('');
+      } catch (error) {
+        toast.error(schedulingErrorMessage(error));
+      } finally {
+        setIsAdding(false);
+      }
     }
   };
 
@@ -441,8 +457,8 @@ export function TimeslotView({ pods, operatorMode, onRequestSetup, onLaunch, onM
         onBlockSlot={blockSlot}
         onUnblockSlot={unblockSlot}
         isCentralMode={isCentralMode && !isLocked}
-        onRequestSetup={onRequestSetup}
-        onLaunch={onLaunch}
+        onRequestSetup={isCentralMode && !isLocked ? onRequestSetup : undefined}
+        onLaunch={isCentralMode && !isLocked ? onLaunch : undefined}
         onUpdateAssignmentPrice={updateAssignmentPrice} />
 
       {/* Session Summary (Central mode only) */}

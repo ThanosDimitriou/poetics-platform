@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
-import { useToast } from '@/hooks/use-toast';
 import { Pod } from '@/types/pod';
 import { Experience } from '@/hooks/useExperiences';
-import { enqueueDeviceCommandForPod } from '@/lib/deviceCommands';
+import { usePodControlActions } from '@/hooks/usePodControlActions';
+import { usePodActionFeedback } from '@/hooks/usePodActionFeedback';
 
 interface UsePodActionsOptions {
   pods: Pod[];
@@ -12,72 +12,33 @@ interface UsePodActionsOptions {
 }
 
 export function usePodActions({ pods, experiences, operatorName, updatePod }: UsePodActionsOptions) {
-  const { toast } = useToast();
+  const actions = usePodControlActions(operatorName, updatePod);
+  const feedback = usePodActionFeedback();
 
   const handleUpdatePosition = useCallback((id: string, x: number, y: number) => {
-    updatePod(id, {
+    return feedback(() => updatePod(id, {
       x_position: x,
       y_position: y,
       updated_by: operatorName,
-    });
-  }, [updatePod, operatorName]);
+    }));
+  }, [updatePod, operatorName, feedback]);
 
   const handleClearPod = useCallback((podId: string) => {
-    updatePod(podId, {
-      selected_experience: '',
-      launch_state: 'idle',
-      launched_at: null,
-      launched_by: null,
-      duration_minutes: null,
-      eta_end_at: null,
-      updated_by: operatorName,
-    });
-    void enqueueDeviceCommandForPod(podId, 'stop', {}, operatorName);
-    toast({
-      title: "🧹 Pod Cleared",
-      description: "Pod status has been reset",
-    });
-  }, [updatePod, operatorName, toast]);
+    const pod = pods.find(p => p.id === podId);
+    if (!pod) return;
+    return feedback(() => actions.stop(pod), 'Stop requested', 'Stop command queued; check headset telemetry for confirmation.');
+  }, [pods, actions, feedback]);
 
   const handleLaunchFromTimeslot = useCallback((podId: string, guestName: string, film: string) => {
     const pod = pods.find(p => p.id === podId);
     if (!pod) return;
 
-    const experience = experiences.find(e => e.name === film);
-    const totalSeconds = experience
-      ? (experience.duration_minutes * 60 + experience.duration_seconds)
-      : 0;
-
-    const now = new Date();
-    const updates: Partial<Pod> = {
-      selected_experience: film,
-      launch_state: 'launched',
-      launched_at: now.toISOString(),
-      launched_by: operatorName,
-      updated_by: operatorName,
-    };
-
-    if (totalSeconds > 0) {
-      updates.duration_minutes = experience!.duration_minutes;
-      updates.eta_end_at = new Date(now.getTime() + totalSeconds * 1000).toISOString();
-    } else {
-      updates.duration_minutes = null;
-      updates.eta_end_at = null;
-    }
-
-    updatePod(podId, updates);
-    void enqueueDeviceCommandForPod(podId, 'launch', {
-      experience_id: experience?.id ?? null,
-      experience_name: film,
-      video_file_name: experience?.video_file_name ?? null,
-      guest_name: guestName,
-      duration_seconds: totalSeconds,
-    }, operatorName);
-    toast({
-      title: "🚀 Experience Launched",
-      description: `${film} launched on ${pod.name}${guestName ? ` for ${guestName}` : ''}`,
-    });
-  }, [pods, experiences, updatePod, operatorName, toast]);
+    return feedback(async () => {
+      const experience = experiences.find(e => e.name === film);
+      if (!experience) throw new Error('Select an available experience before launching.');
+      return actions.launch(pod, experience, guestName);
+    }, 'Launch requested', `${film} queued for ${pod.name}${guestName ? ` for ${guestName}` : ''}. Awaiting headset confirmation.`);
+  }, [pods, experiences, actions, feedback]);
 
   return {
     handleUpdatePosition,

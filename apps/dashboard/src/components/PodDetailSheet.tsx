@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Pod, PodStatus, OperatorMode, SetupRequest } from '@/types/pod';
 import { PodDeviceBadge } from './PodDeviceBadge';
 import { SetupRequestBadge } from './SetupRequestBadge';
@@ -10,20 +10,23 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
 } from '@/components/ui/sheet';
 import { formatDistanceToNow } from 'date-fns';
 import { Check, X } from 'lucide-react';
 import { ExperienceSelect } from './ExperienceSelect';
 import { useExperiences } from '@/hooks/useExperiences';
 import { usePodDevice } from '@/hooks/usePodDevices';
+import { usePodActionFeedback } from '@/hooks/usePodActionFeedback';
 
 interface PodDetailSheetProps {
   pod: Pod | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onUpdate: (id: string, updates: Partial<Pod>) => void;
+  onUpdate: (id: string, updates: Partial<Pod>) => Promise<void>;
   operatorName: string;
   operatorMode: OperatorMode;
+  canEdit?: boolean;
   setupRequests?: SetupRequest[];
 }
 
@@ -34,23 +37,31 @@ export function PodDetailSheet({
   onUpdate,
   operatorName,
   operatorMode,
+  canEdit = operatorMode === 'central',
   setupRequests = []
 }: PodDetailSheetProps) {
   const [experience, setExperience] = useState('');
   const [status, setStatus] = useState<PodStatus>('Inactive');
   const [notes, setNotes] = useState('');
   const [hasChanges, setHasChanges] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const draftPodId = useRef<string | null>(null);
+  const feedback = usePodActionFeedback();
   const { activeExperiences: experiences, addExperience } = useExperiences();
   const device = usePodDevice(pod?.id ?? '');
 
   const hasSetupRequest = setupRequests.length > 0;
 
   useEffect(() => {
-    if (pod) {
+    if (pod && (draftPodId.current !== pod.id || (!dirtyRef.current && !savingRef.current))) {
+      draftPodId.current = pod.id;
       setExperience(pod.selected_experience || '');
       setStatus(pod.status);
       setNotes(pod.notes || '');
       setHasChanges(false);
+      dirtyRef.current = false;
     }
   }, [pod]);
 
@@ -61,21 +72,34 @@ export function PodDetailSheet({
         status !== pod.status ||
         notes !== (pod.notes || '');
       setHasChanges(changed);
+      dirtyRef.current = changed;
     }
   }, [experience, status, notes, pod]);
 
-  const handleSave = () => {
-    if (!pod) return;
+  const handleSave = async () => {
+    if (!pod || savingRef.current || !canEdit || operatorMode !== 'central') return;
 
-    const updates: Partial<Pod> = {
-      selected_experience: experience,
-      status,
-      notes,
-      updated_by: operatorName
-    };
+    // Keep safe metadata edits queueable offline: unchanged playback fields
+    // must not accidentally turn a notes edit into a rejected control update.
+    const updates: Partial<Pod> = { updated_by: operatorName };
+    if (experience !== (pod.selected_experience || '')) updates.selected_experience = experience;
+    if (status !== pod.status) updates.status = status;
+    if (notes !== (pod.notes || '')) updates.notes = notes;
 
-    onUpdate(pod.id, updates);
-    onOpenChange(false);
+    savingRef.current = true;
+    setSaving(true);
+    const saved = await feedback(() => onUpdate(pod.id, updates));
+    savingRef.current = false;
+    setSaving(false);
+    if (saved) {
+      dirtyRef.current = false;
+      onOpenChange(false);
+    } else {
+      // Optimistic cache updates may briefly match the draft before rollback.
+      // Retain it and keep retry available when persistence ultimately rejects.
+      dirtyRef.current = true;
+      setHasChanges(true);
+    }
   };
 
   const handleCancel = () => {
@@ -91,7 +115,7 @@ export function PodDetailSheet({
   if (!pod) return null;
 
   const updatedAgo = formatDistanceToNow(new Date(pod.updated_at), { addSuffix: true });
-  const isReadOnly = operatorMode === 'station';
+  const isReadOnly = !canEdit || operatorMode === 'station';
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -108,10 +132,10 @@ export function PodDetailSheet({
               <SetupRequestBadge requests={setupRequests} />
             )}
           </div>
-          <p className="text-sm text-muted-foreground">
+          <SheetDescription>
             Last updated {updatedAgo}
             {pod.updated_by && ` by ${pod.updated_by}`}
-          </p>
+          </SheetDescription>
         </SheetHeader>
 
         {/* Active Setup Request Info */}
@@ -199,7 +223,7 @@ export function PodDetailSheet({
                 </Button>
                 <Button
                   onClick={handleSave}
-                  disabled={!hasChanges}
+                  disabled={!hasChanges || saving}
                   className="flex-1 touch-target bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   <Check className="w-4 h-4 mr-2" />

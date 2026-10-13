@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useOrganizationId } from '@/hooks/useOrganization';
 import { usePods } from '@/hooks/usePods';
 import { useToast } from '@/hooks/use-toast';
+import { issueDevicePairCode } from '@/lib/devicePairing';
 import { Pod } from '@/types/pod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +42,8 @@ interface PodDevice {
   model: string;
   firmware_version: string | null;
   pair_code: string | null;
+  pair_code_expires_at: string | null;
+  pairing_pod_id: string | null;
   paired_at: string | null;
   last_seen_at: string | null;
   status: string;
@@ -66,10 +69,6 @@ function DevicePlaybackStatus({ pod, telemetry }: { pod: Pod; telemetry?: Teleme
   if (displayState === 'idle') return null;
 
   return <span className="capitalize">· {displayState}</span>;
-}
-
-function generatePairCode(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
 function isOnline(lastSeenAt: string | null): boolean {
@@ -102,6 +101,7 @@ export function DevicesPage() {
   // Rename pod (inline)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const renamePending = useRef(false);
 
   // Delete pod
   const [deletePodId, setDeletePodId] = useState<string | null>(null);
@@ -110,6 +110,7 @@ export function DevicesPage() {
   const [pairPod, setPairPod] = useState<Pod | null>(null);
   const [pairModel, setPairModel] = useState<'quest_2' | 'quest_3'>('quest_3');
   const [pairCode, setPairCode] = useState<string | null>(null);
+  const [pairExpiresAt, setPairExpiresAt] = useState<string | null>(null);
   const [creatingPair, setCreatingPair] = useState(false);
 
   // Create / edit details dialog
@@ -129,7 +130,7 @@ export function DevicesPage() {
     if (!organizationId) return;
     const fetchDevices = async () => {
       const [{ data: devs }, { data: tel }] = await Promise.all([
-        supabase.from('pod_devices').select('id, pod_id, serial, model, firmware_version, pair_code, paired_at, last_seen_at, status').eq('organization_id', organizationId),
+        supabase.from('pod_devices').select('id, pod_id, pairing_pod_id, serial, model, firmware_version, pair_code, pair_code_expires_at, paired_at, last_seen_at, status').is('retired_at', null).eq('organization_id', organizationId),
         supabase.from('pod_device_telemetry').select('*').eq('organization_id', organizationId),
       ]);
       setDevices((devs ?? []) as PodDevice[]);
@@ -147,7 +148,10 @@ export function DevicesPage() {
 
   const deviceByPod = useMemo(() => {
     const map: Record<string, PodDevice> = {};
-    for (const d of devices) if (d.pod_id) map[d.pod_id] = d;
+    for (const d of devices) {
+      const target = d.pod_id ?? d.pairing_pod_id;
+      if (target && (!map[target] || d.paired_at)) map[target] = d;
+    }
     return map;
   }, [devices]);
 
@@ -167,11 +171,18 @@ export function DevicesPage() {
     setEditingName(pod.name);
   };
   const handleSaveRename = async () => {
-    if (!editingId) return;
+    if (!editingId || renamePending.current) return;
     const name = editingName.trim().slice(0, 100);
-    if (name) await updatePod(editingId, { name });
-    setEditingId(null);
-    setEditingName('');
+    renamePending.current = true;
+    try {
+      if (name) await updatePod(editingId, { name });
+      setEditingId(null);
+      setEditingName('');
+    } catch (error) {
+      toast({ title: 'Pod name could not be saved', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
+    } finally {
+      renamePending.current = false;
+    }
   };
 
   const openDetailsDialog = (pod: Pod) => {
@@ -205,6 +216,8 @@ export function DevicesPage() {
         await updatePod(detailsPodId, { name, ...details });
       }
       setDetailsOpen(false);
+    } catch (error) {
+      toast({ title: 'Pod details could not be saved', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
     } finally {
       setSavingDetails(false);
     }
@@ -213,6 +226,7 @@ export function DevicesPage() {
   const openPairDialog = (pod: Pod) => {
     setPairPod(pod);
     setPairCode(null);
+    setPairExpiresAt(null);
     setPairModel('quest_3');
   };
 
@@ -220,43 +234,24 @@ export function DevicesPage() {
     if (!pairPod || !organizationId) return;
     setCreatingPair(true);
     try {
-      // Unpair existing device on this pod first (re-pair flow)
-      const existing = deviceByPod[pairPod.id];
-      if (existing) {
-        await supabase.from('pod_devices').update({ pod_id: null }).eq('id', existing.id);
-      }
-      let code = generatePairCode();
-      for (let i = 0; i < 3; i++) {
-        const { data: dup } = await supabase.from('pod_devices').select('id').eq('pair_code', code).maybeSingle();
-        if (!dup) break;
-        code = generatePairCode();
-      }
-      const { error } = await supabase.from('pod_devices').insert({
-        organization_id: organizationId,
-        pod_id: pairPod.id,
-        model: pairModel,
-        pair_code: code,
-        status: 'unknown',
-      });
-      if (error) throw error;
-      setPairCode(code);
+      const issued = await issueDevicePairCode(organizationId, pairPod.id, pairModel);
+      setPairCode(issued.code);
+      setPairExpiresAt(issued.expiresAt);
     } catch (err) {
       console.error(err);
-      toast({ title: 'Error', description: 'Could not generate pair code', variant: 'destructive' });
+      toast({ title: 'Error', description: err instanceof Error ? err.message : 'Could not generate pair code', variant: 'destructive' });
     } finally {
       setCreatingPair(false);
     }
   };
 
   const handleRegenerateCode = async (deviceId: string) => {
-    const code = generatePairCode();
-    const { error } = await supabase.from('pod_devices').update({
-      pair_code: code, paired_at: null, device_token_hash: null, status: 'unknown',
-    }).eq('id', deviceId);
-    if (error) {
-      toast({ title: 'Error', description: 'Could not regenerate code', variant: 'destructive' });
-    } else {
-      toast({ title: 'New pair code', description: code });
+    try {
+      const device = devices.find(d => d.id === deviceId);
+      const issued = await issueDevicePairCode(organizationId, device?.pairing_pod_id ?? device?.pod_id ?? null, device?.model ?? 'quest_3', deviceId);
+      toast({ title: 'New pair code', description: `${issued.code} · expires ${new Date(issued.expiresAt).toLocaleTimeString()}` });
+    } catch (error) {
+      toast({ title: 'Error', description: error instanceof Error ? error.message : 'Could not regenerate code', variant: 'destructive' });
     }
   };
 
@@ -345,13 +340,10 @@ export function DevicesPage() {
                       {device.last_seen_at && (
                         <span>· Last seen {formatDistanceToNow(new Date(device.last_seen_at), { addSuffix: true })}</span>
                       )}
-                      {device.pair_code && !device.paired_at && (
+                      {!device.paired_at && (
                         <span className="flex items-center gap-1">
                           · Code:{' '}
-                          <span className="font-mono font-medium text-foreground">{device.pair_code}</span>
-                          <Button size="sm" variant="ghost" className="h-5 w-5 p-0" onClick={() => handleCopy(device.pair_code!)}>
-                            <Copy className="w-3 h-3" />
-                          </Button>
+                          <span>{device.pair_code_expires_at && Date.parse(device.pair_code_expires_at) > Date.now() ? 'Code issued · expires in 10 minutes or less' : 'Code expired · generate a new code'}</span>
                         </span>
                       )}
                     </div>
@@ -411,7 +403,7 @@ export function DevicesPage() {
                           <DropdownMenuItem onClick={() => openPairDialog(pod)}>
                             <Plug className="w-4 h-4 mr-2" /> Re-pair headset
                           </DropdownMenuItem>
-                          {!device.paired_at && device.pair_code && (
+                          {!device.paired_at && (
                             <DropdownMenuItem onClick={() => handleRegenerateCode(device.id)}>
                               <RotateCw className="w-4 h-4 mr-2" /> New pair code
                             </DropdownMenuItem>
@@ -545,7 +537,7 @@ export function DevicesPage() {
           <DialogHeader>
             <DialogTitle>Pair headset to {pairPod?.name}</DialogTitle>
             <DialogDescription>
-              Generate a 6-digit code, then enter it in the companion app on the Quest headset.
+              Generate an 8-character code, then enter it in the companion app on the Quest headset. Codes expire after 10 minutes.
             </DialogDescription>
           </DialogHeader>
 
@@ -557,7 +549,7 @@ export function DevicesPage() {
                 <Copy className="w-4 h-4 mr-2" /> Copy
               </Button>
               <p className="text-xs text-muted-foreground pt-2">
-                Enter this code on the headset to complete pairing.
+                {pairExpiresAt && Date.parse(pairExpiresAt) <= Date.now() ? 'This code has expired. Close this dialog and generate a new code.' : `Enter this code on the headset. Expires ${pairExpiresAt ? new Date(pairExpiresAt).toLocaleTimeString() : 'in 10 minutes'}.`}
               </p>
             </div>
           ) : (
