@@ -142,7 +142,7 @@ Blurred radial gradient orbs add depth behind content. Drop `<OrbBackground />` 
 Three roles drive what UI renders — design with these in mind:
 - **`super_admin`** — full access incl. Reports, Team management.
 - **`admin`** (Central Ops) — most operational tools; Settings limited to Account + Notifications + non-compliance.
-- **`station_manager`** — read-only mobile + check-ins; sees only Timeslots, Floor Map, Guests.
+- **`station_manager`** — mobile check-ins and setup acknowledgement/completion; pod/schedule views remain read-only. Sees only Timeslots, Floor Map, Guests.
 
 Gate features by role (`allowedRole`, `operatorMode`) rather than hiding via CSS. No mode-switching UI.
 

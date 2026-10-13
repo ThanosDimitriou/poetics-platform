@@ -122,7 +122,7 @@ pnpm record:showcase
 
 ## 7. Modules & Directory Layout
 
-- **`apps/dashboard/`** — React 19 + Vite + Tailwind CSS + shadcn/ui SPA dashboard.
+- **`apps/dashboard/`** — React 18 + Vite + Tailwind CSS + shadcn/ui SPA dashboard.
 - **`apps/headset-android/`** — VR headset companion app (Quest 3S). Dashboard-paired, realtime-driven.
 - **`apps/kiosk/`** — Standalone offline kiosk APK. Fully autonomous — no dashboard, no pairing, no network.
 - **`packages/contracts/`** — Shared TypeScript payload interfaces, schemas, and contract tests.

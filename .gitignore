@@ -1,6 +1,11 @@
 node_modules/
 dist/
 coverage/
+__pycache__/
+*.pyc
+.venv-e2e/
+artifacts/e2e/
+*.config.*.timestamp-*.mjs
 .DS_Store
 .env
 .env.local

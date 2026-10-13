@@ -1,6 +1,25 @@
 # Project State
 
-## Status: Dashboard migration complete
+## Current review: production hardening (2026-10-13)
+
+The migration is complete. October work added synchronized controls, code splitting,
+offline utilities and showcase tooling. The October 13 review found incomplete
+offline wiring and demonstration-only integration claims; repairs now connect the
+actual workflows, harden command/check-in outcomes and add real application/device
+verification. Booking/payment repairs and the independent Fable 5.1 Max audit loop
+are complete: [round 3](audits/fable-round-3.md) and the [T1 toolchain closure
+review](audits/fable-toolchain-closure.md) found **no remaining code blockers in
+the audited scope**. Production release remains blocked on native PostgreSQL
+contention and real-browser execution, staging Stripe/Auth/Realtime validation,
+data reconciliation and configuration, and human Quest visual/operational
+acceptance. This scoped code verdict is not production certification.
+
+**Current evidence and remaining release work:** [production-readiness.md](production-readiness.md).
+The notes below are historical migration evidence, not a live production status
+report. In particular, recorded device connectivity and deployment statements have
+not been revalidated against production during this review.
+
+## Historical baseline: dashboard migration complete
 
 The monorepo apps now match the current production/source behavior of:
 

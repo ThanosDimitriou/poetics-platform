@@ -7,11 +7,29 @@ on:
       - 'packages/contracts/**'
       - 'package.json'
       - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'scripts/e2e/**'
+      - 'scripts/run_e2e_suite.py'
+      - 'scripts/pnpm.mjs'
+      - 'scripts/node-runtime.mjs'
+      - 'scripts/node-toolchain.test.mjs'
+      - 'scripts/quality_gate.sh'
+      - '.nvmrc'
       - '.github/workflows/dashboard-ci.yml'
   pull_request:
     paths:
       - 'apps/dashboard/**'
       - 'packages/contracts/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'scripts/e2e/**'
+      - 'scripts/run_e2e_suite.py'
+      - 'scripts/pnpm.mjs'
+      - 'scripts/node-runtime.mjs'
+      - 'scripts/node-toolchain.test.mjs'
+      - 'scripts/quality_gate.sh'
+      - '.nvmrc'
+      - '.github/workflows/dashboard-ci.yml'
 
 jobs:
   dashboard:
@@ -23,10 +41,27 @@ jobs:
           version: 10.33.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/node-toolchain.test.mjs
       - run: pnpm --filter @poetics/dashboard lint
       - run: pnpm --filter @poetics/dashboard typecheck
       - run: pnpm --filter @poetics/dashboard test
       - run: pnpm --filter @poetics/dashboard build
+        env:
+          VITE_SUPABASE_URL: http://127.0.0.1:54329
+          VITE_SUPABASE_PUBLISHABLE_KEY: local-e2e-public-key
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/e2e/requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest scripts.e2e.test_mock_backend -v
+      - name: Real application browser suite
+        run: python scripts/run_e2e_suite.py --artifacts artifacts/e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-browser-evidence
+          path: artifacts/e2e

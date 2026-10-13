@@ -5,8 +5,7 @@
 # ==============================================================================
 set -euo pipefail
 
-# Ensure standard toolchain paths on macOS
-export PATH="$HOME/.local/bin:/opt/homebrew/opt/node@20/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Respect the caller's selected Node runtime; do not prepend user-level wrappers.
 if [ -d "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" ]; then
     export JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
 fi
@@ -30,6 +29,9 @@ done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_ROOT}"
+
+node scripts/pnpm.mjs --check-runtime
+pnpm() { node "${REPO_ROOT}/scripts/pnpm.mjs" "$@"; }
 
 echo -e "\n${BOLD}${BLUE}==============================================================================${RESET}"
 echo -e "${BOLD}${BLUE}       Poetics Platform — Production Pre-Commit & Verification Quality Gate    ${RESET}"
