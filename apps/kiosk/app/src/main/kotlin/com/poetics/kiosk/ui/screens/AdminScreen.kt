@@ -28,6 +28,7 @@ import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.SubtitleResolver
 import com.poetics.kiosk.playback.VideoFileProvider
 import com.poetics.kiosk.playback.VideoFormat
+import com.poetics.kiosk.playback.VideoProjection
 import com.poetics.kiosk.ui.theme.PoeticsColors
 import kotlinx.coroutines.launch
 import java.io.File
@@ -389,9 +390,12 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 
 @Composable
 private fun FormatBadge(format: VideoFormat) {
-    val label = when {
-        format.usesImmersive -> "360°"
-        else -> "flat"
+    val label = when (format.projection) {
+        VideoProjection.EQUIRECT_360 -> "360°"
+        VideoProjection.EQUIRECT_180 -> "180°"
+        VideoProjection.FLAT -> if (format.usesImmersive) "3D flat" else "flat"
+        VideoProjection.EAC -> "EAC"
+        VideoProjection.FISHEYE -> "fisheye"
     }
     val color = if (format.usesImmersive) PoeticsColors.Cobalt else PoeticsColors.TextTertiary
     Box(

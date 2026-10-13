@@ -6,16 +6,15 @@ import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import com.poetics.player.network.SupabaseProvider
-import com.poetics.player.network.models.BroadcastCommand
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import android.util.Log
 
 private const val TAG = "SupabaseChannelProvider"
@@ -48,7 +47,7 @@ interface ChannelHandle {
     suspend fun unsubscribe()
     suspend fun track(state: JsonObject)
     suspend fun broadcast(event: String, payload: JsonObject)
-    fun commandFlow(deviceId: String): Flow<BroadcastCommand>
+    fun commandFlow(deviceId: String): Flow<CommandHint>
 }
 
 // ── Production implementations ──────────────────────────────
@@ -173,8 +172,9 @@ private class SupabaseChannelHandle(private val ch: RealtimeChannel) : ChannelHa
         ch.broadcast(event = event, payload)
     }
 
-    override fun commandFlow(deviceId: String): Flow<BroadcastCommand> {
-        return ch.broadcastFlow<BroadcastCommand>(event = "command")
-            .filter { it.deviceId == deviceId }
+    override fun commandFlow(deviceId: String): Flow<CommandHint> {
+        return CommandHintWire.subscribe(deviceId) { event ->
+            ch.broadcastFlow<JsonElement>(event = event)
+        }
     }
 }

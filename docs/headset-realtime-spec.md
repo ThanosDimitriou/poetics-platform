@@ -4,7 +4,8 @@
 
 - Private topic: `pods:{organization_id}`
 - Dashboard users join with a user JWT authorized by org membership.
-- Device machine users join with a Supabase JWT whose `app_metadata.organization_id` matches the topic.
+- Device machine users join with a Supabase JWT whose device/organization metadata
+  and Auth identity match the current device binding in the database.
 
 ## Device session
 
@@ -21,10 +22,18 @@
 
 ## Broadcasts
 
-- Telemetry event name: `telemetry`
-- Command event name: `command`
-- Devices should broadcast telemetry every 1 second while playing and on major state changes.
+- Notification event name: `command_hint`. The dashboard must not emit the legacy
+  executable `command` event; old firmware then safely ignores hints and polls.
+- Only organization admins/owners may broadcast on this shared control topic.
+  Supabase authorization is cached by topic/extension; filtering event names in
+  policy code does not provide per-message authorization.
+- Devices publish presence and receive command hints, but do not broadcast
+  telemetry on the shared control topic. Telemetry uses authenticated HTTP
+  heartbeats in this hardened release. A future 1 Hz channel requires separate
+  topic authorization.
 - Dashboard should broadcast commands only after inserting a durable command row.
+- Headsets coalesce command hints and fetch authoritative pending commands; a
+  forged broadcast ID/payload must never cause playback or acknowledgement.
 
 ## Fallback behavior
 

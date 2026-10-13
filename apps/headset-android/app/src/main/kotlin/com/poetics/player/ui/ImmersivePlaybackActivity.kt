@@ -49,6 +49,7 @@ import com.meta.spatial.toolkit.VideoSurfacePanelRegistration
 import com.meta.spatial.toolkit.Visible
 import com.meta.spatial.vr.VRFeature
 import com.poetics.player.Constants
+import com.poetics.player.playback.MediaFiles
 import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.playback.PlaybackState
 import com.poetics.player.playback.SidecarSubtitleParser
@@ -272,9 +273,9 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
             return
         }
 
-        val videoFile = File(Constants.VIDEO_DIR, videoFileName)
-        if (!videoFile.exists()) {
-            Log.e(TAG, "Video file not found: ${videoFile.absolutePath}")
+        val videoFile = MediaFiles.resolve(File(Constants.VIDEO_DIR), videoFileName)
+        if (videoFile?.isFile != true) {
+            Log.e(TAG, "Video file missing or outside the media directory")
             writeBridgeState(PlaybackState.ERROR)
             finish()
             return
@@ -325,9 +326,9 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
         val remainingQueue = ArrayDeque(remainingPlaybackQueueFromIntent())
         while (remainingQueue.isNotEmpty()) {
             val nextVideoFileName = remainingQueue.removeFirst()
-            val nextVideoFile = File(Constants.VIDEO_DIR, nextVideoFileName)
-            if (!nextVideoFile.exists()) {
-                Log.w(TAG, "Queued immersive item missing, skipping: ${nextVideoFile.absolutePath}")
+            val nextVideoFile = MediaFiles.resolve(File(Constants.VIDEO_DIR), nextVideoFileName)
+            if (nextVideoFile?.isFile != true) {
+                Log.w(TAG, "Queued immersive item missing or invalid, skipping")
                 continue
             }
 
@@ -682,6 +683,10 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
 
         returnToIdleRequested = true
         Log.i(TAG, "Returning control to MainActivity for idle lobby relaunch")
+        // The compositor may remove this surface as soon as MainActivity starts,
+        // before onDestroy runs. Detach the decoder before that transition.
+        exoPlayer?.stop()
+        exoPlayer?.clearVideoSurface()
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 addFlags(

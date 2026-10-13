@@ -23,6 +23,7 @@ import com.poetics.player.playback.VideoType
 import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.service.HeartbeatService
 import com.poetics.player.Constants
+import com.poetics.player.BuildConfig
 import com.poetics.player.ui.screens.AdminPanel
 import com.poetics.player.ui.screens.IdleScreen
 import com.poetics.player.ui.screens.PairingScreen
@@ -46,7 +47,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        debugVideoLaunchPending = intent?.hasExtra("test_video") == true
+        debugVideoLaunchPending = BuildConfig.ALLOW_ADB_PROVISIONING && intent?.hasExtra("test_video") == true
         enableEdgeToEdge()
         hideSystemUI()
         keepScreenOn()
@@ -79,8 +80,8 @@ class MainActivity : ComponentActivity() {
                 HeartbeatService.realtimeManager = vm.realtimeManager
 
                 // Start heartbeat service once paired
-                if (screen != MainViewModel.Screen.PAIRING) {
-                    startHeartbeatService()
+                LaunchedEffect(isPaired) {
+                    if (isPaired) startHeartbeatService()
                 }
 
                 // Lock task during playback (kiosk lockdown §3.6)
@@ -168,7 +169,7 @@ class MainActivity : ComponentActivity() {
         adminVisible: Boolean,
         playbackState: PlaybackState,
     ) {
-        if (debugVideoLaunchPending || intent?.hasExtra("test_video") == true) {
+        if (BuildConfig.ALLOW_ADB_PROVISIONING && (debugVideoLaunchPending || intent?.hasExtra("test_video") == true)) {
             Log.i(TAG, "Suppressing idle lobby launch: debug video launch pending")
             return
         }
@@ -304,11 +305,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun processIncomingIntent(targetIntent: Intent?, vm: MainViewModel) {
-        if (targetIntent == null) return
+        if (targetIntent == null || !BuildConfig.ALLOW_ADB_PROVISIONING) return
 
         // 1. Session file
         val sessionFile = File(Constants.VIDEO_DIR, "session.json")
-        if (sessionFile.exists()) {
+        if (!BuildConfig.LOCAL_SMOKE && sessionFile.exists()) {
             try {
                 val json = JSONObject(sessionFile.readText())
                 val devToken = json.optString("device_token")

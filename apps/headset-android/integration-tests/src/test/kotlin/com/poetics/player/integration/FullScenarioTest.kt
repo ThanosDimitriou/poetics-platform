@@ -42,7 +42,8 @@ class FullScenarioTest : BaseIntegrationTest() {
         val launchPayload = buildJsonObject {
             put("experience_id", "exp-123")
         }
-        dashboard.sendCommand(
+        dashboard.enqueueCommand(
+            organizationId = orgId,
             commandId = launchCmdId,
             deviceId = deviceId,
             command = "launch",
@@ -54,6 +55,7 @@ class FullScenarioTest : BaseIntegrationTest() {
         }
         assertEquals("launch", receivedLaunch.command)
         assertEquals(launchPayload, receivedLaunch.payload)
+        assertTrue(device.ackCommand(receivedLaunch.id, "ack"))
 
         // 4. Device updates presence to "playing" -> dashboard sees update
         device.trackPresence("playing", battery = 89)
@@ -64,35 +66,33 @@ class FullScenarioTest : BaseIntegrationTest() {
         }.first { it.deviceId == deviceId && it.batteryPercent == 89 }
         assertEquals("playing", presence2.playbackState)
 
-        // 5. Device broadcasts telemetry (position=0, duration=600) -> dashboard receives
-        device.broadcastTelemetry(
+        // 5. Device persists telemetry through authenticated heartbeat; dashboard reads DB.
+        device.sendTelemetry(
             playbackState = "playing",
             position = 0,
             duration = 600,
-            experienceId = "exp-123",
+            experienceId = null,
             batteryPercent = 89
         )
-        val telemetry1 = withTimeout(10000) {
-            dashboard.telemetryReceived.filter { it.deviceId == deviceId && it.playbackPositionSeconds == 0 }.first()
-        }
+        val telemetry1 = dashboard.awaitDurableTelemetry(deviceId, 0)
         assertEquals(600, telemetry1.playbackDurationSeconds)
 
-        // 6. Device broadcasts telemetry (position=5) -> dashboard receives
-        device.broadcastTelemetry(
+        // 6. Next HTTP telemetry update remains visible without device broadcast rights.
+        device.sendTelemetry(
             playbackState = "playing",
             position = 5,
             duration = 600,
-            experienceId = "exp-123",
+            experienceId = null,
             batteryPercent = 89
         )
-        val telemetry2 = withTimeout(10000) {
-            dashboard.telemetryReceived.filter { it.deviceId == deviceId && it.playbackPositionSeconds == 5 }.first()
-        }
+        val telemetry2 = dashboard.awaitDurableTelemetry(deviceId, 5)
+        assertEquals(5, telemetry2.playbackPositionSeconds)
         assertEquals(5, telemetry2.playbackPositionSeconds)
 
         // 7. Dashboard sends "stop" command -> device receives it
         val stopCmdId = UUID.randomUUID().toString()
-        dashboard.sendCommand(
+        dashboard.enqueueCommand(
+            organizationId = orgId,
             commandId = stopCmdId,
             deviceId = deviceId,
             command = "stop"
@@ -101,6 +101,7 @@ class FullScenarioTest : BaseIntegrationTest() {
             device.commandsReceived.first { it.id == stopCmdId }
         }
         assertEquals("stop", receivedStop.command)
+        assertTrue(device.ackCommand(receivedStop.id, "ack"))
 
         // 8. Device updates presence to "idle" -> dashboard sees update
         device.trackPresence("idle", battery = 88)

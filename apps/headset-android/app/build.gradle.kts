@@ -6,6 +6,10 @@ plugins {
     alias(libs.plugins.meta.spatial.plugin)
 }
 
+// Only loopback is accepted for the isolated USB/adb test build.
+val localSmokePort = providers.gradleProperty("questLocalPort").orElse("54329").get().toInt()
+require(localSmokePort in 1024..65535) { "questLocalPort must be between 1024 and 65535" }
+
 android {
     namespace = "com.poetics.player"
     compileSdk = 36
@@ -17,6 +21,10 @@ android {
         versionCode = 2
         versionName = "1.1.0"
         manifestPlaceholders["appLabel"] = "Poetics Player"
+        buildConfigField("String", "SUPABASE_URL", "\"https://dwgifesmojknuwjgdxgc.supabase.co\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3Z2lmZXNtb2prbnV3amdkeGdjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2ODk1MzAsImV4cCI6MjA5NzI2NTUzMH0.PxbofTfAAk3j9e80_w4NZ6grzgQGm75T2ShsN7ESXu0\"")
+        buildConfigField("boolean", "LOCAL_SMOKE", "false")
+        buildConfigField("boolean", "ALLOW_ADB_PROVISIONING", "false")
     }
 
     buildTypes {
@@ -33,6 +41,25 @@ android {
             isMinifyEnabled = false
             manifestPlaceholders["appLabel"] = "Poetics Player Lobby"
             versionNameSuffix = "-lobby"
+        }
+        create("localSmoke") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".localsmoke"
+            matchingFallbacks += "debug"
+            manifestPlaceholders["appLabel"] = "Poetics Player Local Smoke"
+            versionNameSuffix = "-local-smoke"
+            buildConfigField("String", "SUPABASE_URL", "\"http://127.0.0.1:$localSmokePort\"")
+            buildConfigField("String", "SUPABASE_ANON_KEY", "\"local-smoke-public-key\"")
+            buildConfigField("boolean", "LOCAL_SMOKE", "true")
+            buildConfigField("boolean", "ALLOW_ADB_PROVISIONING", "true")
+        }
+        create("provisioning") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".provisioning"
+            matchingFallbacks += "debug"
+            manifestPlaceholders["appLabel"] = "Poetics Player Provisioning"
+            versionNameSuffix = "-provisioning"
+            buildConfigField("boolean", "ALLOW_ADB_PROVISIONING", "true")
         }
     }
 

@@ -63,7 +63,7 @@
         <activity
             android:name=".playback.KioskSpatialPlaybackActivity"
             android:process=":vr"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:excludeFromRecents="true">

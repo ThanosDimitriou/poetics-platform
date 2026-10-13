@@ -1,6 +1,7 @@
 package com.poetics.player.ui
 
 import android.app.Application
+import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -16,6 +17,7 @@ import com.poetics.player.network.models.KioskConfig
 import com.poetics.player.network.models.PairRequest
 import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.playback.PlaybackManager
+import com.poetics.player.playback.IdleLobbyBridge
 import com.poetics.player.playback.PlaybackState
 import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.realtime.RealtimeManager
@@ -37,7 +39,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val apiService = ApiService()
     val playbackManager = PlaybackManager(application)
     val commandExecutor = CommandExecutor(application, playbackManager, apiService)
-    val realtimeManager = RealtimeManager(application, secureStorage, playbackManager, commandExecutor, apiService)
+    val realtimeManager = RealtimeManager(application, secureStorage, playbackManager)
 
     // ── Navigation state ────────────────────────────────────
     enum class Screen { PAIRING, IDLE, PLAYBACK }
@@ -145,6 +147,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ── Pairing ─────────────────────────────────────────────
 
     fun pair(pairCode: String) {
+        val normalizedCode = pairCode.trim().uppercase(java.util.Locale.ROOT)
+        if (!PairingCode.isValid(normalizedCode)) {
+            _pairingError.value = "Enter the 8-character dashboard code (0–9, A–F)"
+            return
+        }
+        if (_isPairing.value) return
         viewModelScope.launch {
             _isPairing.value = true
             _pairingError.value = null
@@ -152,10 +160,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val previousRtAccessToken = secureStorage.getRtAccessToken()
                 val serial = getDeviceSerial()
-                Log.i(TAG, "pair() code=${pairCode.trim()} serial=$serial model=${getDeviceModel()}")
+                Log.i(TAG, "pair() serial=$serial model=${getDeviceModel()}")
 
                 val request = PairRequest(
-                    pairCode = pairCode.trim(),
+                    pairCode = normalizedCode,
                     serial = serial,
                     model = getDeviceModel(),
                     firmwareVersion = Build.DISPLAY ?: "unknown",
@@ -269,8 +277,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun handleUnpair() {
         viewModelScope.launch {
-            playbackManager.stop()
-            realtimeManager.disconnect()
+            // Remove pairing before stopping playback, otherwise the IDLE emission
+            // can launch another lobby while credentials are still present.
             secureStorage.clearAll()
 
             _deviceId.value = null
@@ -278,6 +286,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _organizationId.value = null
             _currentScreen.value = Screen.PAIRING
             _showAdminPanel.value = false
+            playbackManager.stop()
+            realtimeManager.disconnect()
+
+            val app = getApplication<Application>()
+            IdleLobbyBridge.requestClose(app)
+            IdleLobbyBridge.terminateLobbyProcessIfRunning(app)
+            SpatialLobbyState.markFinished()
+            app.stopService(Intent(app, HeartbeatService::class.java))
+            HeartbeatService.bringMainActivityToFront(app)
         }
     }
 

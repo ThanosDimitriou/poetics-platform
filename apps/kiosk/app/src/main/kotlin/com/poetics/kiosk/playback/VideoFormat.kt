@@ -24,7 +24,7 @@ data class VideoFormat(
 ) {
     /** True if this format needs spatial/immersive (non-flat) playback. */
     val usesImmersive: Boolean
-        get() = projection != VideoProjection.FLAT
+        get() = projection != VideoProjection.FLAT || stereoMode != VideoStereoMode.MONO
 
     companion object {
         val FLAT_2D = VideoFormat(VideoProjection.FLAT, VideoStereoMode.MONO)
@@ -41,13 +41,18 @@ data class VideoFormat(
          *   5. Default to FLAT if nothing matches.
          */
         fun fromFile(videoFile: File): VideoFormat {
-            // 1. Check filename for projection + stereo hints
-            val nameGuess = fromFileName(videoFile.name)
-            val dimensions = readDimensions(videoFile)
+            return resolve(videoFile.name, readDimensions(videoFile))
+        }
 
-            if (nameGuess.projection != VideoProjection.FLAT) {
+        internal fun resolve(fileName: String, dimensions: Pair<Int, Int>?): VideoFormat {
+            // 1. Check filename for projection + stereo hints
+            val nameGuess = fromFileName(fileName)
+
+            if (nameGuess.usesImmersive) {
+                // Explicit packing wins; 180 LR and 360 mono can share a 2:1 frame.
+                if (nameGuess.stereoMode != VideoStereoMode.MONO) return nameGuess
                 // Filename says immersive — refine stereo mode if dimensions are conclusive
-                if (dimensions != null) {
+                if (dimensions != null && nameGuess.projection == VideoProjection.EQUIRECT_360) {
                     val dimensionStereo = stereoFromDimensions(dimensions.first, dimensions.second)
                     // Use dimension-based stereo if it's more specific than filename guess
                     if (dimensionStereo != VideoStereoMode.MONO) {
@@ -76,25 +81,22 @@ data class VideoFormat(
          */
         fun fromFileName(fileName: String): VideoFormat {
             val base = fileName.substringBeforeLast('.').lowercase()
+            val tokens = base.split('_').toSet()
 
             val projection = when {
                 base == "intro" -> VideoProjection.EQUIRECT_360  // kiosk intro video
-                "_180" in base -> VideoProjection.EQUIRECT_180
-                "_360" in base -> VideoProjection.EQUIRECT_360
+                "180" in tokens -> VideoProjection.EQUIRECT_180
+                "360" in tokens -> VideoProjection.EQUIRECT_360
                 else -> VideoProjection.FLAT
             }
 
             val stereo = when {
-                "_lr" in base || "_sbs" in base || "_3dlr" in base -> VideoStereoMode.LEFT_RIGHT
-                "_tb" in base || "_ou" in base || "_3dtb" in base -> VideoStereoMode.TOP_BOTTOM
+                tokens.any { it in setOf("lr", "sbs", "3dlr") } -> VideoStereoMode.LEFT_RIGHT
+                tokens.any { it in setOf("tb", "ou", "3dtb") } -> VideoStereoMode.TOP_BOTTOM
                 else -> VideoStereoMode.MONO
             }
 
-            return if (projection != VideoProjection.FLAT) {
-                VideoFormat(projection, stereo)
-            } else {
-                FLAT_2D
-            }
+            return VideoFormat(projection, stereo)
         }
 
         /** Determine stereo mode from dimensions. */

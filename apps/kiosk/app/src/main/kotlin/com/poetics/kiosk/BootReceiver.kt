@@ -5,36 +5,59 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.util.Log
+import com.poetics.kiosk.domain.KioskState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 /**
  * Receives BOOT_COMPLETED and, if kiosk is armed, launches MainActivity.
  *
  * Wake behavior:
- *   - Reads arm state from DataStore (synchronous snapshot via runBlocking).
+ *   - Reads one atomic DataStore snapshot within the pending broadcast lifetime.
  *   - If armed with a valid video, wakes the screen and starts the activity.
  *   - If not armed, does nothing.
  *
  * This receiver is registered in AndroidManifest.xml with BOOT_COMPLETED intent filter.
  */
-class BootReceiver : BroadcastReceiver() {
+open class BootReceiver : BroadcastReceiver() {
+
+    protected open fun acceptsAction(action: String?): Boolean = action == Intent.ACTION_BOOT_COMPLETED
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (!acceptsAction(intent.action)) return
 
         Log.i(TAG, "Boot completed — checking kiosk arm state")
 
-        // Read current state synchronously so the receiver can finish promptly.
-        val store = com.poetics.kiosk.data.KioskStateStore(context)
-        val isArmed = runBlocking { store.isArmed.first() }
+        val pending = goAsync()
+        // This job owns the pending broadcast and always finishes it; no blocking
+        // disk read on Android's main thread and no independent long-lived scope.
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            try {
+                withTimeout(8_000L) {
+                    val state = com.poetics.kiosk.data.KioskStateStore(context).state.first()
+                    launchIfArmed(context, state)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to auto-launch kiosk after boot", error)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
 
-        if (!isArmed) {
+    internal fun launchIfArmed(context: Context, state: KioskState) {
+        if (!state.isArmed) {
             Log.i(TAG, "Kiosk not armed — no auto-launch")
             return
         }
 
-        val video = runBlocking { store.selectedVideo.first() }
+        val video = state.selectedVideo
 
         if (video.isNullOrBlank()) {
             Log.w(TAG, "Kiosk armed but no video selected — no auto-launch")

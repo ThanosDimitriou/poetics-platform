@@ -10,7 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -41,20 +40,8 @@ class KioskManager(
     val isAdminActive: Boolean
         get() = dpm?.isAdminActive(adminComponent) == true
 
-    /** Reactive observable state — combines DataStore flows into one snapshot. */
-    val state: StateFlow<KioskState> = combine(
-        stateStore.isArmed,
-        stateStore.selectedVideo,
-        stateStore.subtitlesEnabled,
-        stateStore.introEnabled,
-    ) { armed, video, subs, intro ->
-        KioskState(
-            isArmed = armed,
-            selectedVideo = video,
-            subtitlesEnabled = subs,
-            introEnabled = intro,
-        )
-    }.stateIn(
+    /** Reactive observable state — each emission is one complete DataStore snapshot. */
+    val state: StateFlow<KioskState> = stateStore.state.stateIn(
         scope = scope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = KioskState(),
@@ -66,8 +53,7 @@ class KioskManager(
      */
     suspend fun arm(videoFileName: String, enableSubtitles: Boolean = false, enableIntro: Boolean = false) {
         Log.i(TAG, "Arming kiosk with video=$videoFileName subtitles=$enableSubtitles intro=$enableIntro")
-        stateStore.arm(videoFileName, enableSubtitles)
-        stateStore.setIntroEnabled(enableIntro)
+        stateStore.arm(videoFileName, enableSubtitles, enableIntro)
     }
 
     /**

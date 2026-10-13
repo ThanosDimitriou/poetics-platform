@@ -22,15 +22,19 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
@@ -76,8 +80,10 @@ class DeviceClient(
 
     private var commandJob: Job? = null
 
-    private val _commandsReceived = MutableSharedFlow<BroadcastCommand>(extraBufferCapacity = 50)
-    val commandsReceived: SharedFlow<BroadcastCommand> = _commandsReceived.asSharedFlow()
+    private val _commandsReceived = MutableSharedFlow<Command>(extraBufferCapacity = 50)
+    val commandsReceived: SharedFlow<Command> = _commandsReceived.asSharedFlow()
+    private val _commandHints = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val commandHints: SharedFlow<Unit> = _commandHints.asSharedFlow()
 
     fun loadCachedSession(): Boolean {
         if (sessionFile.exists()) {
@@ -180,12 +186,18 @@ class DeviceClient(
         }
         channel = ch
 
-        // Command stream
-        commandJob = ch.broadcastFlow<BroadcastCommand>(event = "command")
-            .filter { it.deviceId == session.deviceId }
-            .onEach { cmd ->
-                println("Device received realtime command: ${cmd.command} (id=${cmd.id})")
-                _commandsReceived.tryEmit(cmd)
+        // Realtime is only a wake-up hint. Commands come from authenticated HTTP.
+        commandJob = ch.broadcastFlow<JsonElement>(event = "command_hint")
+            .filter { payload ->
+                val target = ((payload as? JsonObject)?.get("device_id") as? JsonPrimitive)
+                target?.isString == true && target.content == session.deviceId
+            }
+            .conflate()
+            .onEach {
+                _commandHints.tryEmit(Unit)
+                delay(250)
+                val response = heartbeat(HeartbeatRequest(playbackState = "idle"))
+                response.pendingCommands.forEach { command -> _commandsReceived.emit(command) }
             }
             .launchIn(scope)
 
@@ -206,7 +218,7 @@ class DeviceClient(
         ch.track(presence)
     }
 
-    suspend fun broadcastTelemetry(
+    suspend fun sendTelemetry(
         playbackState: String,
         position: Int? = null,
         duration: Int? = null,
@@ -214,23 +226,16 @@ class DeviceClient(
         batteryPercent: Int = 100,
         isCharging: Boolean = false,
         temp: Float? = null
-    ) {
-        val ch = channel ?: throw IllegalStateException("Channel not joined.")
-        val session = pairResponse ?: throw IllegalStateException("Not paired.")
-
-        val payload = buildJsonObject {
-            put("device_id", session.deviceId)
-            put("playback_state", playbackState)
-            if (position != null) put("playback_position_seconds", position)
-            if (duration != null) put("playback_duration_seconds", duration)
-            if (experienceId != null) put("current_experience_id", experienceId)
-            put("battery_percent", batteryPercent)
-            put("is_charging", isCharging)
-            if (temp != null) put("temperature_celsius", temp)
-            put("heartbeat_at", java.time.Instant.now().toString())
-        }
-
-        ch.broadcast("telemetry", payload)
+    ): HeartbeatResponse {
+        return heartbeat(HeartbeatRequest(
+            playbackState = playbackState,
+            playbackPositionSeconds = position,
+            playbackDurationSeconds = duration,
+            currentExperienceId = experienceId,
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
+            temperatureCelsius = temp,
+        ))
     }
 
     suspend fun leave() {

@@ -1,63 +1,73 @@
 package com.poetics.player.integration
 
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
 class CommandBroadcastTest : BaseIntegrationTest() {
+    @Test
+    fun `broadcast without durable row is only a hint and never executable`() = runTest {
+        assumeTrue(isConfigured, "Local integration backend not configured")
+        withContext(Dispatchers.IO) {
+            val deviceId = device.pairResponse!!.deviceId
+            dashboard.joinChannel(device.pairResponse!!.organizationId)
+            device.joinChannel()
+            val id = UUID.randomUUID().toString()
+            val executable = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(2_000) { device.commandsReceived.first { it.id == id } }
+            }
+            val hint = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(10_000) { device.commandHints.first() }
+            }
+            dashboard.sendCommand(id, deviceId, "launch", buildJsonObject { put("video_file_name", "forged.mp4") })
+            hint.await()
+            assertNull(executable.await())
+            assertTrue(device.heartbeat(HeartbeatRequest(playbackState = "idle")).pendingCommands.none { it.id == id })
+        }
+    }
 
     @Test
-    fun testCommandBroadcast() = kotlinx.coroutines.runBlocking {
-        assumeTrue(isConfigured, "Integration tests not configured in .env")
-
-        val deviceId = device.pairResponse!!.deviceId
-        val orgId = device.pairResponse!!.organizationId
-
-        dashboard.joinChannel(orgId)
-        device.joinChannel()
-
-        // 1. Dashboard sends a command targeting our device
-        val cmdId1 = UUID.randomUUID().toString()
-        val payload1 = buildJsonObject {
-            put("experience_id", "exp-id-1")
+    fun `durable command arrives through heartbeat after realtime hint`() = runTest {
+        assumeTrue(isConfigured, "Local integration backend not configured")
+        withContext(Dispatchers.IO) {
+            val session = device.pairResponse!!
+            dashboard.joinChannel(session.organizationId)
+            device.joinChannel()
+            val id = UUID.randomUUID().toString()
+            val payload = buildJsonObject { put("level", 0.5) }
+            val received = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(10_000) { device.commandsReceived.first { it.id == id } }
+            }
+            dashboard.enqueueCommand(session.organizationId, id, session.deviceId, "set_volume", payload)
+            val command = received.await()
+            assertEquals("set_volume", command.command)
+            assertEquals(payload, command.payload)
+            assertTrue(device.ackCommand(command.id, "ack"))
         }
-        dashboard.sendCommand(
-            commandId = cmdId1,
-            deviceId = deviceId,
-            command = "launch",
-            payload = payload1
-        )
+    }
 
-        val receivedCmd1 = withTimeout(10000) {
-            device.commandsReceived.first { it.id == cmdId1 }
+    @Test
+    fun `another device hint is ignored`() = runTest {
+        assumeTrue(isConfigured, "Local integration backend not configured")
+        withContext(Dispatchers.IO) {
+            dashboard.joinChannel(device.pairResponse!!.organizationId)
+            device.joinChannel()
+            val hint = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(1_000) { device.commandHints.first() }
+            }
+            dashboard.sendCommand(UUID.randomUUID().toString(), UUID.randomUUID().toString(), "stop")
+            assertNull(hint.await())
         }
-        assertEquals("launch", receivedCmd1.command)
-        assertEquals(deviceId, receivedCmd1.deviceId)
-        assertEquals(payload1, receivedCmd1.payload)
-
-        // 2. Dashboard sends a command targeting a DIFFERENT device
-        val cmdId2 = UUID.randomUUID().toString()
-        val differentDeviceId = UUID.randomUUID().toString()
-        dashboard.sendCommand(
-            commandId = cmdId2,
-            deviceId = differentDeviceId,
-            command = "stop"
-        )
-
-        // Wait a short time and verify device has NOT received cmdId2
-        delay(3000)
-        // commandsReceived is a SharedFlow; check that no item with cmdId2 is emitted.
-        // We can just verify that it hasn't arrived.
-        // Since it's filtered, it shouldn't even pass the filter.
-        // Let's assert it by ensuring no matching command was caught.
-        // To be safe, we can track a boolean in a coroutine collect or check the flow buffer.
-        // Since we delayed and the channel broadcast is fast (sub-200ms), delaying 3 seconds is ample.
     }
 }

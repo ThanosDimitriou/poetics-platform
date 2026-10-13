@@ -88,6 +88,7 @@ class PlaybackManager(
     }
 
     fun reportableSubtitleTracks(videoFileName: String?): List<String> {
+        if (videoFileName != null && !MediaFiles.isValidName(videoFileName)) return emptyList()
         return if (!videoFileName.isNullOrBlank()) {
             val forVideo = SubtitleResolver.reportableTracksForVideo(videoFileName, videoDir)
             if (forVideo.isNotEmpty()) forVideo else SubtitleResolver.reportableTracks(videoDir)
@@ -112,14 +113,19 @@ class PlaybackManager(
         subtitlePreferences: SubtitlePreferences = SubtitlePreferences(),
         introVideoFileNames: List<String> = emptyList(),
     ): Boolean {
+        if (!MediaFiles.isValidName(videoFileName) || introVideoFileNames.any { !MediaFiles.isValidName(it) }) {
+            return rejectMediaName()
+        }
+        val candidate = MediaFiles.resolve(videoDir, videoFileName) ?: return rejectMediaName()
+        if (introVideoFileNames.any { MediaFiles.resolve(videoDir, it) == null }) return rejectMediaName()
+
         Log.i(TAG, "play() videoFileName=$videoFileName experienceId=$experienceId")
         IdleLobbyBridge.terminateLobbyProcessIfRunning(appContext)
         IdleLobbyBridge.requestClose(appContext)
         currentSubtitlePreferences = subtitlePreferences
 
         // Check file exists (with fallback variant, e.g. Genesis.mp4 <-> Genesis_360.mp4)
-        val candidate = File(videoDir, videoFileName)
-        val actualVideoFile = if (candidate.exists()) {
+        val actualVideoFile = if (candidate.isFile) {
             candidate
         } else {
             val altName = if (videoFileName.contains("_360")) {
@@ -129,12 +135,12 @@ class PlaybackManager(
                 val base = videoFileName.substringBeforeLast('.')
                 if (ext.isNotEmpty()) "${base}_360.$ext" else "${base}_360"
             }
-            val alt = File(videoDir, altName)
-            if (alt.exists()) alt else candidate
+            val alt = MediaFiles.resolve(videoDir, altName)
+            if (alt?.isFile == true) alt else candidate
         }
         val actualVideoFileName = actualVideoFile.name
 
-        if (!actualVideoFile.exists()) {
+        if (!actualVideoFile.isFile) {
             Log.e(TAG, "Video not found: $videoFileName")
             _errorMessage.value = "Video not found: $videoFileName"
             _playbackState.value = PlaybackState.ERROR
@@ -157,7 +163,8 @@ class PlaybackManager(
         if (detectedFormat.usesImmersiveActivity) {
             val immersiveQueue = buildImmersiveQueue(actualVideoFileName, introVideoFileNames)
             val firstImmersiveVideoFileName = immersiveQueue.firstOrNull() ?: actualVideoFileName
-            val firstImmersiveFormat = videoFormatResolver.resolve(File(videoDir, firstImmersiveVideoFileName)).format
+            val firstFile = MediaFiles.resolve(videoDir, firstImmersiveVideoFileName) ?: return rejectMediaName()
+            val firstImmersiveFormat = videoFormatResolver.resolve(firstFile).format
             Log.i(
                 TAG,
                 "Launching immersive activity for first=$firstImmersiveVideoFileName main=$actualVideoFileName queue=$immersiveQueue with $firstImmersiveFormat",
@@ -221,8 +228,8 @@ class PlaybackManager(
     ): List<String> {
         val queue = mutableListOf<String>()
         introVideoFileNames.forEach { introVideoFileName ->
-            val introVideoFile = File(videoDir, introVideoFileName)
-            if (!introVideoFile.exists()) {
+            val introVideoFile = MediaFiles.resolve(videoDir, introVideoFileName) ?: return@forEach
+            if (!introVideoFile.isFile) {
                 Log.w(TAG, "Intro video missing, skipping before immersive launch: ${introVideoFile.absolutePath}")
                 return@forEach
             }
@@ -230,6 +237,13 @@ class PlaybackManager(
         }
         queue += mainVideoFileName
         return queue
+    }
+
+    private fun rejectMediaName(): Boolean {
+        Log.w(TAG, "Rejected media path: commands must use a file name inside the media directory")
+        _errorMessage.value = "Invalid media file name"
+        _playbackState.value = PlaybackState.ERROR
+        return false
     }
 
     /** Stop playback and return to idle (§3 "stop" command). */

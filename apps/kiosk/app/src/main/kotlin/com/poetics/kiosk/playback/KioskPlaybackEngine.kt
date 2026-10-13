@@ -97,7 +97,7 @@ class KioskPlaybackEngine(
         _currentVideoFormat.value = format
         Log.i(TAG, "Detected format: $format (usesImmersive=${format.usesImmersive}) intro=${introFile?.name}")
 
-        if (format.usesImmersive) {
+        if (format.usesImmersive || introFile?.let { VideoFormat.fromFile(it).usesImmersive } == true) {
             return launchSpatialPlayback(videoFileName, format, enableSubtitles, introFile?.name)
         }
 
@@ -115,6 +115,7 @@ class KioskPlaybackEngine(
     ): Boolean {
         Log.i(TAG, "Launching spatial playback for $videoFileName intro=$introFileName")
         stopInternal()
+        SpatialPlaybackExit.clear(appContext.filesDir)
 
         val intent = Intent(appContext, KioskSpatialPlaybackActivity::class.java).apply {
             putExtra(KioskSpatialPlaybackActivity.EXTRA_VIDEO_FILE_NAME, videoFileName)
@@ -124,7 +125,8 @@ class KioskPlaybackEngine(
             if (introFileName != null) {
                 putExtra(KioskSpatialPlaybackActivity.EXTRA_INTRO_VIDEO_FILE_NAME, introFileName)
             }
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            // Preserve MainActivity so an admin exit returns to the state owner.
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
         _currentVideoFileName.value = videoFileName
