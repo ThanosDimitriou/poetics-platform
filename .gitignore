@@ -20,3 +20,5 @@ supabase/.branches/
 .agents/*
 !.agents/skills/
 !.agents/skills/**
+.kilo/
+
