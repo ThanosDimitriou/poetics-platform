@@ -26,7 +26,10 @@ from playwright.sync_api import sync_playwright
 
 DEVICE_SERIAL = "340YC10GB407GF"
 TMP_DIR = "/tmp/poetics_master_showcase"
-ARTIFACTS_DIR = "/Users/iliaschrysovergis/.gemini/antigravity-ide/brain/e2e50c54-2fa3-4aff-9d1e-60120a1abf5e"
+ARTIFACTS_DIR = os.environ.get(
+    "ARTIFACTS_DIR",
+    "/Users/iliaschrysovergis/.gemini/antigravity-ide/brain/2efe41c7-05d4-4d03-8f07-85812f1643ed"
+)
 SHOWCASE_HTML = "/Volumes/externalMac/GitLab/poetics-platform/scripts/master_platform_showcase.html"
 HEADER_HTML = "/Volumes/externalMac/GitLab/poetics-platform/scripts/quest_header.html"
 
@@ -56,8 +59,10 @@ def main():
     print(f"Quest header overlay saved to {header_png}")
 
     print("=== Step 2: Preparing Meta Quest 3S Headset ===")
-    adb("shell 'svc power stayon true && settings put system screen_off_timeout 2147483647 && input keyevent KEYCODE_WAKEUP && am broadcast -a com.oculus.vrpowermanager.prox_close'")
+    adb("shell 'svc power stayon true && settings put system screen_off_timeout 2147483647 && setprop debug.oculus.forceProximity 1 && input keyevent KEYCODE_WAKEUP && am broadcast -a com.oculus.vrpowermanager.prox_close && am broadcast -a com.oculus.vrpowersave.VR_POWER_SAVE_DISABLED'")
     adb("shell 'am force-stop com.oculus.store'")
+    adb("shell 'input keyevent KEYCODE_BACK'")
+    time.sleep(0.5)
     adb("shell 'input keyevent KEYCODE_BACK'")
     time.sleep(0.5)
 

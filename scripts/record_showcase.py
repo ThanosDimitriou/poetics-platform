@@ -61,10 +61,12 @@ def main():
     print(f"Quest header overlay saved to {header_png}")
 
     print("=== Step 2: Preparing Meta Quest 3S Headset ===")
-    # Wake up screen and prevent sleep
-    adb("shell 'svc power stayon true && settings put system screen_off_timeout 2147483647 && input keyevent KEYCODE_WAKEUP && am broadcast -a com.oculus.vrpowermanager.prox_close'")
-    # Dismiss any store or system popups
+    # Wake up screen, force proximity mount simulation, and prevent sleep
+    adb("shell 'svc power stayon true && settings put system screen_off_timeout 2147483647 && setprop debug.oculus.forceProximity 1 && input keyevent KEYCODE_WAKEUP && am broadcast -a com.oculus.vrpowermanager.prox_close && am broadcast -a com.oculus.vrpowersave.VR_POWER_SAVE_DISABLED'")
+    # Dismiss any store, system, or guardian popups
     adb("shell 'am force-stop com.oculus.store'")
+    adb("shell 'input keyevent KEYCODE_BACK'")
+    time.sleep(0.5)
     adb("shell 'input keyevent KEYCODE_BACK'")
     time.sleep(0.5)
     # Ensure MainActivity is at the foreground
@@ -236,7 +238,7 @@ def main():
         ("3", f"{ARTIFACTS_DIR}/showcase_keyframe_01_lobby.png"),
         ("12", f"{ARTIFACTS_DIR}/showcase_keyframe_02_playing.png"),
         ("22", f"{ARTIFACTS_DIR}/showcase_keyframe_03_paused.png"),
-        ("32", f"{ARTIFACTS_DIR}/showcase_keyframe_04_teardown.png"),
+        ("40", f"{ARTIFACTS_DIR}/showcase_keyframe_04_teardown.png"),
     ]
     for ss, path in keyframe_times:
         subprocess.run([
