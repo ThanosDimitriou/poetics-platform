@@ -1,5 +1,10 @@
 import "@testing-library/jest-dom";
 import { setTimeout as nodeSetTimeout } from 'node:timers';
+import { vi } from 'vitest';
+
+// Mock environment variables for tests
+vi.stubEnv('VITE_SUPABASE_URL', 'https://test.supabase.co');
+vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'test-anon-key-123');
 
 // Vitest aliases `window` to the Node global. Node >=25 supplies its own Web
 // Storage globals, which Vitest 3 does not replace. Always use this test's real

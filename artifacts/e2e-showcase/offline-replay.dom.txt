@@ -1,0 +1,76 @@
+Check-in saved on this station. Pending server confirmation.
+Central
+Realtime
+Check-in
+LO
+Apps
+Timeslots
+Control Center
+Events
+Experiences
+Floor Map
+Pods
+Guests
+Reports
+Settings
+Setup Requests
+
+1 pending, 0 in progress
+
+Setup Guest
+→
+Alpha Pod
+
+Experience: Local Genesis
+
+"Local fixture"
+
+Requested less than a minute ago
+by Local Central
+On It
+Done
+Cancel
+Floor Map
+
+8m × 5m · 40.0 m² · 1/16 pods (2.5 m² each)
+
+Export
+100%
+To scale
+Lock Positions
+Width (m)
+×
+Length (m)
+Fits 16 pods · 1 placed
+Floor Map
+Alpha Pod
+Online
+Pods Control
+1 headset online
+Alpha Pod
+Online
+87%
+32°C
+
+Idle
+
+Stop
+Reboot
+Guest Check-in
+
+Enter the guest's 6-digit booking code from their confirmation email.
+
+Saved Offline — Pending Sync
+
+Validated against this station’s cached pass. Other stations cannot see this check-in until synchronization.
+
+Offline Browser Guest
+
+123456
+10:00-10:20
+
+Local Festival · 2026-10-17
+
+
+Check In Another Guest
+Close

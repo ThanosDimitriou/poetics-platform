@@ -379,7 +379,9 @@ export function ControlCenterPage({ operatorName, onManageDevices }: ControlCent
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="h-9 text-xs">
-                  <Checkbox checked={allVisibleSelected} className="mr-2 pointer-events-none" />
+                  <div className={`mr-2 h-4 w-4 rounded border ${allVisibleSelected ? 'bg-primary border-primary' : 'border-input'} flex items-center justify-center`}>
+                    {allVisibleSelected && <svg className="h-3 w-3 text-primary-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
+                  </div>
                   Select
                 </Button>
               </DropdownMenuTrigger>

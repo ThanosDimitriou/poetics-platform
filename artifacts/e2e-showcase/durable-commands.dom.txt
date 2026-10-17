@@ -1,0 +1,83 @@
+Central
+Realtime
+Check-in
+LO
+Apps
+Timeslots
+Control Center
+Events
+Experiences
+Floor Map
+Pods
+Guests
+Reports
+Settings
+Setup Requests
+
+1 pending, 0 in progress
+
+Setup Guest
+→
+Alpha Pod
+
+Experience: Local Genesis
+
+"Local fixture"
+
+Requested less than a minute ago
+by Local Central
+On It
+Done
+Cancel
+Control Center
+
+Every headset's live telemetry, schedule, and controls in one place — drive any pod with or without a timeslot.
+
+1/1 online
+·
+1 playing
+All
+Online
+Offline
+Playing
+Idle
+Kiosk
+All experiences
+Sort: Default
+Select
+ONLINE
+1
+Alpha Pod
+87%
+Local Genesis
+Alpha Pod
+ONLINE
+87%
+32°
+NOW PLAYING
+Unverified
+Local Genesis
+0:12
+-9:47
+
+EXPERIENCE
+
+Local Genesis
+
+Stop to change experience
+
+PAUSE
+STOP
+60
+
+SUBTITLES
+
+TODAY'S SCHEDULE
+1
+10:20
+Schedule Guest
+Local Genesis
+
+Kiosk mode
+
+No manual launch required

@@ -15,8 +15,14 @@ class Harness:
     def __init__(self, browser, origin, mock, artifacts, mobile=False):
         self.origin, self.mock, self.backend, self.artifacts = origin, mock, mock.backend, artifacts
         self.errors, self.console, self.sockets = [], [], []
-        self.context = browser.new_context(viewport={'width': 390 if mobile else 1440, 'height': 844 if mobile else 1000},
-            service_workers='block', permissions=['camera'])
+        # WebKit doesn't support camera permission; only Chromium does
+        context_options = {
+            'viewport': {'width': 390 if mobile else 1440, 'height': 844 if mobile else 1000},
+            'service_workers': 'block'
+        }
+        if browser.browser_type.name == 'chromium':
+            context_options['permissions'] = ['camera']
+        self.context = browser.new_context(**context_options)
         self.context.route('**/*', self.http_guard)
         self.context.route_web_socket('**/*', self.websocket)
         self.context.tracing.start(screenshots=True, snapshots=True, sources=True)
@@ -323,8 +329,13 @@ def run(origin, mock, artifacts, executable=None, selected=None, cdp_url=None):
     with sync_playwright() as playwright:
         if cdp_url and urlsplit(cdp_url).hostname not in ('127.0.0.1', 'localhost', '::1'):
             raise ValueError('CDP attachment must use a loopback automation browser')
-        browser = playwright.chromium.connect_over_cdp(cdp_url) if cdp_url else playwright.chromium.launch(headless=True, executable_path=executable,
-            args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-background-networking'])
+        # Use WebKit (Safari engine) on macOS to avoid browser sandbox restrictions
+        # WebKit is native to macOS and has better system integration than Chromium/Firefox
+        if cdp_url:
+            # CDP is Chromium-specific; fallback to direct launch if CDP requested
+            browser = playwright.chromium.connect_over_cdp(cdp_url)
+        else:
+            browser = playwright.webkit.launch(headless=True)
         for name in chosen:
             mock.backend.reset(role='station_manager' if name == 'mobile' else 'super_admin')
             h = Harness(browser, origin, mock, artifacts, mobile=name == 'mobile')

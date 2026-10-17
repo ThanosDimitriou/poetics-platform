@@ -1,0 +1,46 @@
+[
+  {
+    "type": "debug",
+    "text": "[vite] connecting..."
+  },
+  {
+    "type": "debug",
+    "text": "[vite] connected."
+  },
+  {
+    "type": "debug",
+    "text": "[vite] connecting..."
+  },
+  {
+    "type": "debug",
+    "text": "[vite] connected."
+  },
+  {
+    "type": "log",
+    "text": "[AutoAssign] Blocked: event date 2026-10-18 \u2260 today 2026-10-17"
+  },
+  {
+    "type": "info",
+    "text": "[realtime-recovery] re-subscribed channels (online)"
+  },
+  {
+    "type": "debug",
+    "text": "[vite] connecting..."
+  },
+  {
+    "type": "debug",
+    "text": "[vite] connected."
+  },
+  {
+    "type": "log",
+    "text": "[AutoAssign] Blocked: event date 2026-10-18 \u2260 today 2026-10-17"
+  },
+  {
+    "type": "error",
+    "text": "Camera error: Error getting userMedia, error = NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
+  },
+  {
+    "type": "info",
+    "text": "[realtime-recovery] re-subscribed channels (online)"
+  }
+]
