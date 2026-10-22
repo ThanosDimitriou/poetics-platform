@@ -18,7 +18,7 @@ the sections below record the final verified state. The companion documents are
 
 | Gate | Result (2026-10-22) |
 |------|---------------------|
-| Browser E2E (`pnpm test:e2e`) | ✅ **8/8** in Chromium 155.0.8059.85 **and** 8/8 in WebKit 26.0 |
+| Browser E2E (`pnpm test:e2e`) | ✅ **8/8** in Chromium 155.0.8059.85 **and** 8/8 in WebKit 26.0 (`artifacts/e2e/results.json`, `artifacts/e2e-webkit/results.json`) |
 | Native PostgreSQL 16 contention (`supabase/tests/booking-races.py`) | ✅ **4/4** multi-connection race proofs, self-bootstrapped ephemeral cluster |
 | Full Quality Gate (`./scripts/quality_gate.sh --android`) | ✅ **6/6** stages |
 | Backend suite (`pnpm test:backend`) | ✅ **258/258** (80 handler + 56 transaction + 122 schema) |
@@ -43,7 +43,7 @@ RULE 2 (zero production database touches).
 (`MachPortRendezvousServer error (141)` + SIGTRAP). The interim fix (switch to WebKit) got the
 browser running but left 4 of 8 scenarios failing.
 
-**What actually blocked the suite — four root causes, found by running it, not guessing:**
+**What actually blocked the suite — five root causes, found by running it, not guessing:**
 
 | # | Root cause | Symptom | Fix | File |
 |---|-----------|---------|-----|------|
@@ -51,6 +51,7 @@ browser running but left 4 of 8 scenarios failing.
 | 2 | Mock backend treated the PostgREST `?columns=` query parameter as a row filter, so inserts/upserts matched zero rows. | `durable-commands`, `reconnect` failed ("mock server filter syntax" / "RLS mismatch" in the interim report) | `columns` added to the non-filter param set in `matches()`; regression test `test_postgrest_columns_query_param_accepted` | [`scripts/e2e/mock_backend.py`](scripts/e2e/mock_backend.py), [`scripts/e2e/test_mock_backend.py`](scripts/e2e/test_mock_backend.py) |
 | 3 | `html5-qrcode` requires one `videoinput` device and a `MediaStream` with a live video track. Headless WebKit has no fake-device flag, so the check-in scanner never started. | `booking-checkin`, `offline-replay` failed | `SYNTHETIC_CAMERA_SCRIPT` injected via `context.add_init_script()` — a canvas-backed `MediaStream` fallback for `enumerateDevices` / `getUserMedia`; engine-agnostic | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) |
 | 4 | `context.set_offline(True)` produces expected transport aborts (`Load failed`, `Failed to fetch`, `net::ERR_*`) that the harness counted as browser errors. | `offline-replay` noise, intermittent `reconnect` | `Harness` ignores only transport-abort messages while offline, plus a 2 s grace window (`OFFLINE_GRACE_SECONDS`) after reconnect; everything else still fails the run. Covered by `test_transport_noise_is_only_ignored_while_offline` and `test_unexpected_console_errors_are_not_silenced` | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py), [`apps/dashboard/e2e/test_network_guard.py`](apps/dashboard/e2e/test_network_guard.py) |
+| 5 | Camera teardown race in the check-in dialog: switching to "Enter Code" while `html5-qrcode` was still starting unmounted the `<video>` surface mid-`play()`, so Chromium raised an unhandled `The play() request was interrupted because the media was removed from the document` `pageerror`. The effect cleanup's `stop()` is a no-op before `start()` settles, so the camera was never released either. | Intermittent `booking-checkin` failure (1 in ~8 Chromium runs) — a genuine app bug surfaced by the suite, not harness noise | Scanner viewport stays mounted (`hidden`) in manual mode so the surface is never torn out mid-start; after `start()` resolves, the effect stops the scanner itself if cleanup already ran. Verified with 5 consecutive targeted Chromium runs + WebKit, then full 8/8 in both engines | [`apps/dashboard/src/components/QrScannerDialog.tsx`](apps/dashboard/src/components/QrScannerDialog.tsx) |
 
 **Browser launch strategy (final):** `launch_browser()` prefers system Chromium with
 fake-media flags, falls back to Playwright WebKit automatically, and honours
@@ -219,9 +220,9 @@ All artifacts generated 2026-10-22; metadata confirmed with `ffprobe`.
 
 | Artifact | Duration | Size | Format | Content |
 |----------|----------|------|--------|---------|
-| [`artifacts/master_platform_showcase.mp4`](artifacts/master_platform_showcase.mp4) | 81.3 s | 2.5 MB (2,649,336 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps CFR, +faststart | Split-screen: Playwright Dashboard walkthrough + live `screenrecord` from physical Meta Quest 3S `340YC10GB407GF` (Companion launch/pause/resume/stop, Kiosk 360° playback) |
-| [`artifacts/poetics-platform-showcase.mp4`](artifacts/poetics-platform-showcase.mp4) | 135.3 s | 3.1 MB (3,275,921 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps | 18 E2E slides spanning all 8 scenarios (`artifacts/e2e-showcase/`) + live Quest 3S hardware recording, assembled by [`scripts/create_showcase_video.py`](scripts/create_showcase_video.py) |
-| [`artifacts/poetics-platform-showcase.webp`](artifacts/poetics-platform-showcase.webp) | — | 0.45 MB (472,690 B) | Animated WebP | Lightweight preview of the comprehensive showcase |
+| [`artifacts/master_platform_showcase.mp4`](artifacts/master_platform_showcase.mp4) | 81.3 s | 2.5 MB (2,620,901 B) | 1920×1080, H.264 (libx264), yuv420p, 30 fps CFR, +faststart, AAC | Split-screen: Playwright Dashboard walkthrough + live `screenrecord` from physical Meta Quest 3S `340YC10GB407GF` (Companion launch/pause/resume/stop, Kiosk 360° playback) |
+| [`artifacts/poetics-platform-showcase.mp4`](artifacts/poetics-platform-showcase.mp4) | 135.3 s | 4.4 MB (4,568,008 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps CFR, +faststart | 18 E2E slides spanning all 8 scenarios (`artifacts/e2e-showcase/`) + live Quest 3S hardware recording, assembled by [`scripts/create_showcase_video.py`](scripts/create_showcase_video.py) |
+| [`artifacts/poetics-platform-showcase.webp`](artifacts/poetics-platform-showcase.webp) | 135.5 s | 0.47 MB (490,808 B) | Animated WebP, 720×406, 159 frames | Lightweight preview of the comprehensive showcase |
 
 Supporting: `artifacts/master_platform_showcase.webm`, 12 verification keyframes
 `artifacts/master_keyframe_01_control_center.png` … `master_keyframe_12_kiosk_spatial_player.png`,
@@ -234,7 +235,7 @@ and `artifacts/showcase_player.html`.
 | Criterion | Status | Evidence |
 |-----------|--------|----------|
 | Zero security vulnerabilities | ✅ | Astra Auditor approval; conditional item closed |
-| No production code regressions | ✅ | Only `ControlCenterPage.tsx` (DOM nesting) and `index.html` (local favicon) touched in app code; both verified by 323/323 + 16/16 E2E runs |
+| No production code regressions | ✅ | App code touched: `ControlCenterPage.tsx` (DOM nesting), `index.html` (local favicon), `QrScannerDialog.tsx` (camera teardown race); all verified by 323/323 unit + 16/16 E2E runs |
 | TypeScript / ESLint clean | ✅ | Gates 2–3 |
 | Production bundle builds | ✅ | Gate 5 |
 | Unit + contract tests | ✅ | 323/323 + 9/9 + 6/6 |
@@ -262,6 +263,9 @@ and `artifacts/showcase_player.html`.
 - [`apps/dashboard/src/components/ControlCenterPage.tsx`](apps/dashboard/src/components/ControlCenterPage.tsx)
   — nested `<Checkbox>` replaced with non-interactive indicator
 - [`apps/dashboard/src/test/setup.ts`](apps/dashboard/src/test/setup.ts) — Supabase env stubs
+- [`apps/dashboard/src/components/QrScannerDialog.tsx`](apps/dashboard/src/components/QrScannerDialog.tsx)
+  — scanner viewport kept mounted in manual mode; scanner stopped after `start()` settles if
+  cleanup already ran (fixes unhandled `play()` rejection)
 
 ### Test infrastructure
 - [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) —
@@ -301,8 +305,9 @@ cluster, or the physically connected headset.
 
 Every blocker tracked since 2026-10-17 is closed with a reproducible proof:
 
-- ✅ Browser E2E **8/8 in Chromium and 8/8 in WebKit** after fixing four real root causes
-  (external favicon, PostgREST `columns`, headless camera, offline transport noise)
+- ✅ Browser E2E **8/8 in Chromium and 8/8 in WebKit** after fixing five real root causes
+  (external favicon, PostgREST `columns`, headless camera, offline transport noise,
+  check-in camera teardown race)
 - ✅ Native PostgreSQL 16 contention **4/4** on a self-bootstrapped ephemeral cluster
 - ✅ Quality gate **6/6**, 323/323 dashboard, 9/9 contract, 6/6 toolchain, 174/174 Android
 - ✅ Backend **258/258**, Python E2E tooling **14/14**

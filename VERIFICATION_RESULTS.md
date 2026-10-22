@@ -15,8 +15,8 @@ the narrative summary is in [`FINAL_RESOLUTION_REPORT.md`](FINAL_RESOLUTION_REPO
 
 | # | Gate | Command | Result |
 |---|------|---------|--------|
-| 1 | Browser E2E — Chromium | `pnpm test:e2e` | ✅ 8/8 (Chromium 155.0.8059.85) |
-| 2 | Browser E2E — WebKit | `POETICS_E2E_BROWSER=webkit pnpm test:e2e` | ✅ 8/8 (WebKit 26.0) |
+| 1 | Browser E2E — Chromium | `pnpm test:e2e` | ✅ 8/8 (Chromium 155.0.8059.85) — `artifacts/e2e/results.json` |
+| 2 | Browser E2E — WebKit | `POETICS_E2E_BROWSER=webkit pnpm test:e2e` | ✅ 8/8 (WebKit 26.0) — `artifacts/e2e-webkit/results.json` |
 | 3 | Native PostgreSQL 16 contention | `python3 supabase/tests/booking-races.py` | ✅ 4/4 race proofs |
 | 4 | Full quality gate | `./scripts/quality_gate.sh --android` | ✅ 6/6 stages |
 | 5 | Backend suite | `pnpm test:backend` | ✅ 258/258 |
@@ -38,25 +38,25 @@ Each case reports `"status": "passed"`, `"browser_errors": []`, `"backend_errors
 
 | Scenario | Chromium 155.0.8059.85 | WebKit 26.0 | Chromium time | HTTP requests |
 |----------|:---:|:---:|---:|---:|
-| `auth-isolation` | ✅ | ✅ | 4.92 s | 43 |
-| `durable-commands` | ✅ | ✅ | 4.01 s | 82 |
-| `routes` | ✅ | ✅ | 5.86 s | 116 |
-| `setup` | ✅ | ✅ | 2.07 s | 30 |
-| `booking-checkin` | ✅ | ✅ | 3.56 s | 34 |
-| `mobile` | ✅ | ✅ | 3.34 s | 46 |
-| `reconnect` | ✅ | ✅ | 2.53 s | 74 |
-| `offline-replay` | ✅ | ✅ | 3.56 s | 101 |
+| `auth-isolation` | ✅ | ✅ | 4.61 s | 43 |
+| `durable-commands` | ✅ | ✅ | 4.22 s | 82 |
+| `routes` | ✅ | ✅ | 5.88 s | 116 |
+| `setup` | ✅ | ✅ | 1.99 s | 30 |
+| `booking-checkin` | ✅ | ✅ | 3.37 s | 34 |
+| `mobile` | ✅ | ✅ | 3.10 s | 46 |
+| `reconnect` | ✅ | ✅ | 2.41 s | 74 |
+| `offline-replay` | ✅ | ✅ | 2.92 s | 101 |
 
 Scope (from `results.json`): real Vite React UI + localhost HTTP contract fixtures + mocked
 Phoenix transport. Declared limitations: no deployed Supabase/RLS, OAuth/Stripe/email,
 physical-headset-in-browser, or camera QR *decoding* proof; offline replay covers a single
 station.
 
-### Root causes fixed (four)
+### Root causes fixed (five)
 
 The interim 2026-10-17 run reached 4/8 and attributed the remaining failures to "mock server
 refinement" and "camera permission". Running the suite under both engines and reading the
-captured `*.console.json` / `*.requests.json` exposed four concrete defects:
+captured `*.console.json` / `*.requests.json` exposed five concrete defects:
 
 #### 1.1 External favicon blocked by the hermetic network guard
 - **Where:** [`apps/dashboard/index.html`](apps/dashboard/index.html)
@@ -102,6 +102,22 @@ captured `*.console.json` / `*.requests.json` exposed four concrete defects:
   `test_unexpected_console_errors_are_not_silenced` in
   [`apps/dashboard/e2e/test_network_guard.py`](apps/dashboard/e2e/test_network_guard.py).
 
+#### 1.5 Check-in camera teardown race (application bug, intermittent)
+- **Where:** [`apps/dashboard/src/components/QrScannerDialog.tsx`](apps/dashboard/src/components/QrScannerDialog.tsx)
+- **Defect:** Clicking "Enter Code" while `html5-qrcode` was still starting unmounted the
+  scanner viewport, tearing the `<video>` surface out of the document mid-`play()`.
+  Chromium reports this as an unhandled `pageerror` (`The play() request was interrupted
+  because the media was removed from the document`). The effect cleanup's `stop()` is a
+  no-op before `start()` settles, so the camera track was also never released. Observed as
+  one `booking-checkin` failure in eight consecutive full Chromium runs.
+- **Fix:** The viewport stays mounted (`hidden`) while in manual mode so the surface is never
+  removed mid-start; once `start()` resolves, the effect stops the scanner itself if cleanup
+  has already run.
+- **Verification:** 5 consecutive targeted Chromium runs of `booking-checkin` +
+  `offline-replay`, one WebKit run, then full 8/8 in both engines; dashboard unit suite
+  (`qr-scanner`, `offline-checkin`, `desktop-station-permissions`) still 25/25 for the
+  affected component, 323/323 overall.
+
 ### Browser launch strategy
 `launch_browser()` prefers system Chromium with fake-media flags, falls back to Playwright
 WebKit automatically, and honours `POETICS_E2E_BROWSER=webkit` as an explicit override.
@@ -113,7 +129,7 @@ Both engines are part of the acceptance bar.
 (`auth-alpha.png`, `operator-checkin.png`, `public-booking-confirmation.png`,
 `offline-checkin-pending.png`, `offline-floor-position-pending.png`, `route-*.png`,
 `mobile-requests.png`). `artifacts/e2e-showcase/` holds the showcase-resolution copy used
-by the video pipeline.
+by the video pipeline. `artifacts/e2e-webkit/` holds the WebKit run.
 
 ---
 
@@ -206,9 +222,9 @@ Meta Quest 3S `340YC10GB407GF` (`panther`), USB, visible via `adb devices`.
 
 | Artifact | Duration | Size | Video | Content |
 |----------|---------:|-----:|-------|---------|
-| `artifacts/master_platform_showcase.mp4` | 81.3 s | 2.5 MB (2,649,336 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps CFR, +faststart | Split-screen Dashboard + physical Quest 3S `340YC10GB407GF` |
-| `artifacts/poetics-platform-showcase.mp4` | 135.3 s | 3.1 MB (3,275,921 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps | 18 E2E slides across all 8 scenarios + live Quest 3S hardware recording ([`scripts/create_showcase_video.py`](scripts/create_showcase_video.py)) |
-| `artifacts/poetics-platform-showcase.webp` | — | 0.45 MB (472,690 B) | Animated WebP | Preview of the comprehensive showcase |
+| `artifacts/master_platform_showcase.mp4` | 81.3 s | 2.5 MB (2,620,901 B) | 1920×1080, H.264 (libx264), yuv420p, 30 fps CFR, +faststart, AAC | Split-screen Dashboard + physical Quest 3S `340YC10GB407GF` |
+| `artifacts/poetics-platform-showcase.mp4` | 135.3 s | 4.4 MB (4,568,008 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps CFR, +faststart | 18 E2E slides across all 8 scenarios + live Quest 3S hardware recording ([`scripts/create_showcase_video.py`](scripts/create_showcase_video.py)) |
+| `artifacts/poetics-platform-showcase.webp` | 135.5 s | 0.47 MB (490,808 B) | Animated WebP, 720×406, 159 frames | Preview of the comprehensive showcase |
 
 Supporting: `artifacts/master_platform_showcase.webm`, 12 verification keyframes
 (`artifacts/master_keyframe_01_control_center.png` … `_12_kiosk_spatial_player.png`),
@@ -288,6 +304,7 @@ Not automatable from this machine under RULE 2:
 | File | Change |
 |------|--------|
 | `apps/dashboard/index.html` | Local `/pwa-icon-192.png` favicon |
+| `apps/dashboard/src/components/QrScannerDialog.tsx` | Camera teardown race: viewport kept mounted in manual mode, scanner stopped after `start()` settles |
 | `apps/dashboard/e2e/dashboard_suite.py` | `SYNTHETIC_CAMERA_SCRIPT`, offline grace window, `launch_browser()` engine selection |
 | `apps/dashboard/e2e/test_network_guard.py` | Offline-noise scoping tests |
 | `apps/dashboard/e2e/README.md` | Engine selection + camera shim docs |
@@ -305,4 +322,4 @@ Git policy (RULE 1): committed locally only; no push without explicit operator i
 
 **Status:** ✅ All automated and hardware gates green; operator-owned staging/production steps remain  
 **Confidence:** High — every claim above is backed by a reproducible command and an on-disk artifact  
-**Risk:** Low — application-code changes limited to a local favicon and a DOM-nesting fix, both covered by the 323 unit tests and 16 E2E runs
+**Risk:** Low — application-code changes limited to a local favicon, a DOM-nesting fix and the check-in camera teardown fix, all covered by the 323 unit tests and 16 E2E runs

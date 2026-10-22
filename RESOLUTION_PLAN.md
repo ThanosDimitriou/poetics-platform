@@ -47,7 +47,7 @@ Chrome/Chromium failed with `MachPortRendezvousServer error (141)` + SIGTRAP in 
 sandboxed shell, and once the browser launched, every scenario failed on console/network
 assertions.
 
-### Root Causes (four, found by running the suite rather than guessing)
+### Root Causes (five, found by running the suite rather than guessing)
 1. **External favicon** — `apps/dashboard/index.html` pointed `<link rel="icon">` at a
    `storage.googleapis.com` URL. The E2E network guard blocks every non-loopback request,
    so every scenario recorded a guard-blocked request and failed in Chromium.
@@ -59,6 +59,9 @@ assertions.
 4. **Offline transition noise** — `context.set_offline(True)` produces expected transport
    aborts (`Load failed`, `Failed to fetch`, `net::ERR_*`) that the harness treated as
    test failures.
+5. **Check-in camera teardown race** (application bug) — switching to "Enter Code" while
+   `html5-qrcode` was still starting removed the `<video>` surface mid-`play()`, producing
+   an unhandled `pageerror` in Chromium (intermittent `booking-checkin` failure).
 
 ### Resolution (implemented)
 | Fix | File |
@@ -68,11 +71,12 @@ assertions.
 | Synthetic canvas `MediaStream` camera shim injected via `add_init_script` | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) |
 | Offline error guard: only transport-abort messages ignored while offline (+2 s grace) | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) (+ tests in [`test_network_guard.py`](apps/dashboard/e2e/test_network_guard.py)) |
 | `launch_browser()` — system Chromium with fake-media flags, automatic WebKit fallback, `POETICS_E2E_BROWSER=webkit` override | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) |
+| Scanner viewport kept mounted (`hidden`) in manual mode; scanner stopped after `start()` settles if cleanup already ran | [`apps/dashboard/src/components/QrScannerDialog.tsx`](apps/dashboard/src/components/QrScannerDialog.tsx) |
 
 ### Verification
 `pnpm test:e2e` → **8/8 passed** in Chromium 155.0.8059.85
 (`artifacts/e2e/results.json`), and `POETICS_E2E_BROWSER=webkit pnpm test:e2e` → **8/8 passed**
-in Playwright WebKit. Zero browser errors, zero backend errors in every case.
+in Playwright WebKit 26.0 (`artifacts/e2e-webkit/results.json`). Zero browser errors, zero backend errors in every case.
 
 ---
 
