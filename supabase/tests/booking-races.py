@@ -3,25 +3,89 @@
 POSTGRES_TEST_URL=postgresql://postgres:postgres@127.0.0.1:5432/poetics_test_booking \
   python3 supabase/tests/booking-races.py
 
+With POSTGRES_TEST_URL unset, boots a throwaway local cluster (initdb/pg_ctl) in a
+temp dir on a free loopback port and tears it down at exit.
+
 Requires psql and an EMPTY disposable database whose name starts poetics_test_.
-Never creates/drops databases, never connects to a remote hostname, never loads
+Never drops databases, never connects to a remote hostname, never loads
 historical production import migrations. Every worker is a separate connection.
 """
+import atexit
 import concurrent.futures
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
+import tempfile
 import threading
+import time
 from urllib.parse import urlparse
 
+PG_BIN_DIRS = ["/opt/homebrew/opt/postgresql@16/bin"]
+
+
+def pg_tool(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    for directory in PG_BIN_DIRS:
+        candidate = Path(directory) / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def boot_temporary_cluster():
+    tools = {name: pg_tool(name) for name in ("initdb", "pg_ctl", "createdb", "psql")}
+    missing = [name for name, path in tools.items() if not path]
+    if missing:
+        raise SystemExit("Native SQL race proof unavailable: missing " + ", ".join(missing)
+                         + " (set POSTGRES_TEST_URL or install PostgreSQL 16)")
+    tmp = tempfile.mkdtemp(prefix="poetics_pg_race_")
+    data = os.path.join(tmp, "data")
+    port = free_port()
+
+    def teardown():
+        subprocess.run([tools["pg_ctl"], "-D", data, "-m", "fast", "stop"], capture_output=True, timeout=30)
+        shutil.rmtree(tmp, ignore_errors=True)
+    atexit.register(teardown)
+
+    subprocess.run([tools["initdb"], "-D", data, "-U", "postgres", "-A", "trust", "--no-sync"],
+                   check=True, capture_output=True, text=True, timeout=120)
+    subprocess.run([tools["pg_ctl"], "-D", data, "-w", "-t", "60", "-l", os.path.join(tmp, "postgres.log"),
+                    "-o", f"-p {port} -k {tmp} -h 127.0.0.1 -c fsync=off", "start"],
+                   check=True, capture_output=True, text=True, timeout=90)
+    for _ in range(60):
+        ready = subprocess.run([tools["psql"], "-h", "127.0.0.1", "-p", str(port), "-U", "postgres", "-d", "postgres",
+                                "-X", "-qAt", "-c", "select 1"], capture_output=True, text=True, timeout=10)
+        if ready.returncode == 0:
+            break
+        time.sleep(0.5)
+    else:
+        raise SystemExit("Temporary Postgres cluster did not accept connections")
+    subprocess.run([tools["createdb"], "-h", "127.0.0.1", "-p", str(port), "-U", "postgres", "poetics_test_booking"],
+                   check=True, capture_output=True, text=True, timeout=60)
+    print(f"Booted temporary Postgres cluster on 127.0.0.1:{port} in {tmp}")
+    return f"postgresql://postgres@127.0.0.1:{port}/poetics_test_booking"
+
+
 URL = os.environ.get("POSTGRES_TEST_URL", "")
+if not URL:
+    URL = boot_temporary_cluster()
 parsed = urlparse(URL)
 if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname not in ("127.0.0.1", "localhost", "::1") or not parsed.path.startswith("/poetics_test_") or parsed.query:
     raise SystemExit("Refusing connection: set a loopback POSTGRES_TEST_URL with database poetics_test_* and no query parameters")
-if not shutil.which("psql"):
+PSQL = pg_tool("psql")
+if not PSQL:
     raise SystemExit("Native SQL race proof unavailable: psql is not installed")
 
 ROOT = Path(__file__).resolve().parents[1] / "migrations"
@@ -32,7 +96,7 @@ def sql(statement, service=False, expect_ok=True):
     if service:
         prefix += "begin; set local role service_role;"
         statement += ";commit;"
-    result = subprocess.run(["psql", URL, "-X", "-qAt", "-v", "ON_ERROR_STOP=1"],
+    result = subprocess.run([PSQL, URL, "-X", "-qAt", "-v", "ON_ERROR_STOP=1"],
                             input=prefix + statement, text=True, capture_output=True, timeout=25)
     if expect_ok and result.returncode:
         raise AssertionError(result.stderr)
@@ -125,4 +189,6 @@ results = race([direct, allocate("10:40-11:00", "rpc-vs-dashboard")])
 assert sum(r.returncode == 0 for r in results) == 1, [r.stderr for r in results]
 assert sql("select count(*) from timeslot_assignments where timeslot='10:40-11:00'").stdout.strip() == "1"
 print("PASS: direct dashboard insert versus RPC -> one winner")
-print("Native multi-connection race suite passed; disposable fixture retained for inspection")
+print("Native multi-connection race suite passed; "
+      + ("temporary cluster will be stopped and removed" if not os.environ.get("POSTGRES_TEST_URL")
+         else "disposable fixture retained for inspection"))

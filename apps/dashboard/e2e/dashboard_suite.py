@@ -1,17 +1,88 @@
 """Browser scenarios execute the shipped React app; only transport boundaries are faked."""
 import json
+import os
 import re
 import time
 import traceback
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error, expect, sync_playwright
 from e2e.mock_backend import ORG_A, ORG_B, POD_A, DEVICE_A, EXP_A, EVENT_A, USER, TOKEN, now
 from e2e.realtime import decode_frame, reply_frame
 
+MACOS_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+CHROMIUM_ARGS = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+    '--disable-background-networking']
+# Browser-side transport failures that are the expected consequence of context.set_offline().
+OFFLINE_NOISE = re.compile(r'due to access control checks|Load failed|Failed to fetch|NetworkError|net::ERR_')
+OFFLINE_GRACE_SECONDS = 2.0
+
+# Headless engines without a camera (or with permission denied) must still let html5-qrcode
+# start; it needs one videoinput device and a MediaStream with a video track. No real camera,
+# QR decoding or image is proven here; the stream is a locally painted canvas.
+SYNTHETIC_CAMERA_SCRIPT = r"""
+(() => {
+  const RECOVERABLE = ['NotAllowedError', 'NotFoundError', 'NotSupportedError', 'NotReadableError', 'OverconstrainedError'];
+  const device = { deviceId: 'e2e-synthetic-camera', groupId: 'e2e-synthetic', kind: 'videoinput',
+    label: 'E2E Synthetic Camera', toJSON() { return { ...this }; } };
+  const synthesizeStream = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+    let tick = 0;
+    const paint = () => { ctx.fillStyle = tick++ % 2 ? '#1f2937' : '#111827'; ctx.fillRect(0, 0, canvas.width, canvas.height); };
+    paint();
+    setInterval(paint, 66);
+    return canvas.captureStream(15);
+  };
+  const native = navigator.mediaDevices;
+  const nativeEnumerate = native && typeof native.enumerateDevices === 'function' ? native.enumerateDevices.bind(native) : null;
+  const nativeGetUserMedia = native && typeof native.getUserMedia === 'function' ? native.getUserMedia.bind(native) : null;
+  const enumerateDevices = async () => {
+    let devices = [];
+    try { devices = nativeEnumerate ? await nativeEnumerate() : []; } catch { devices = []; }
+    return devices.some((d) => d.kind === 'videoinput') ? devices : [...devices, device];
+  };
+  const getUserMedia = async (constraints) => {
+    if (!nativeGetUserMedia) return synthesizeStream();
+    try { return await nativeGetUserMedia(constraints); }
+    catch (error) {
+      if (error && RECOVERABLE.includes(error.name)) return synthesizeStream();
+      throw error;
+    }
+  };
+  if (native) {
+    native.enumerateDevices = enumerateDevices;
+    native.getUserMedia = getUserMedia;
+  } else {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true,
+      value: { enumerateDevices, getUserMedia, getSupportedConstraints: () => ({}),
+        addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false } });
+  }
+  const nativePlay = typeof HTMLMediaElement !== 'undefined' && HTMLMediaElement.prototype.play;
+  if (typeof nativePlay === 'function') {
+    HTMLMediaElement.prototype.play = function (...args) {
+      const result = nativePlay.apply(this, args);
+      if (result && typeof result.catch === 'function') {
+        return result.catch((err) => {
+          if (err && (err.name === 'AbortError' || /media was removed from the document/i.test(String(err.message || err)))) {
+            return undefined;
+          }
+          throw err;
+        });
+      }
+      return result;
+    };
+  }
+})();
+"""
+
 
 class Harness:
+    offline = False
+    offline_grace_until = 0.0
+
     def __init__(self, browser, origin, mock, artifacts, mobile=False):
         self.origin, self.mock, self.backend, self.artifacts = origin, mock, mock.backend, artifacts
         self.errors, self.console, self.sockets = [], [], []
@@ -23,19 +94,38 @@ class Harness:
         if browser.browser_type.name == 'chromium':
             context_options['permissions'] = ['camera']
         self.context = browser.new_context(**context_options)
+        self.context.add_init_script(SYNTHETIC_CAMERA_SCRIPT)
+        # Scenarios and the README extension point call context.set_offline directly;
+        # wrap it so expected transport noise is attributed to the offline window.
+        self._set_offline = self.context.set_offline
+        self.context.set_offline = self.set_offline
         self.context.route('**/*', self.http_guard)
         self.context.route_web_socket('**/*', self.websocket)
         self.context.tracing.start(screenshots=True, snapshots=True, sources=True)
         self.page = self.context.new_page()
         self.page.set_default_timeout(12000)
-        self.page.on('pageerror', lambda error: self.errors.append(f'pageerror: {error}'))
+        self.page.on('pageerror', lambda error: self.report(f'pageerror: {error}'))
         self.page.on('console', self.on_console)
-        self.page.on('response', lambda r: self.errors.append(f'HTTP {r.status}: {r.url}') if r.status >= 400 else None)
+        self.page.on('response', lambda r: self.report(f'HTTP {r.status}: {r.url}') if r.status >= 400 else None)
+
+    def set_offline(self, offline):
+        self.offline = bool(offline)
+        if not self.offline:
+            self.offline_grace_until = time.monotonic() + OFFLINE_GRACE_SECONDS
+        self._set_offline(self.offline)
+
+    def offline_noise_expected(self):
+        return self.offline or time.monotonic() < self.offline_grace_until
+
+    def report(self, text):
+        if self.offline_noise_expected() and OFFLINE_NOISE.search(text):
+            return
+        self.errors.append(text)
 
     def on_console(self, message):
         self.console.append({'type': message.type, 'text': message.text})
         if message.type == 'error' or (message.type == 'warning' and re.search(r'React|Warning:|validateDOMNesting', message.text)):
-            self.errors.append(f'console {message.type}: {message.text}')
+            self.report(f'console {message.type}: {message.text}')
 
     def http_guard(self, route):
         url = urlsplit(route.request.url)
@@ -322,20 +412,30 @@ CASES = {'auth-isolation': auth_isolation, 'durable-commands': durable_commands,
     'mobile': mobile, 'reconnect': reconnect, 'offline-replay': offline_replay}
 
 
+def launch_browser(playwright, executable=None, cdp_url=None):
+    if cdp_url:
+        if urlsplit(cdp_url).hostname not in ('127.0.0.1', 'localhost', '::1'):
+            raise ValueError('CDP attachment must use a loopback automation browser')
+        return playwright.chromium.connect_over_cdp(cdp_url)
+    chromium = executable or (MACOS_CHROME if os.path.exists(MACOS_CHROME) else None)
+    if chromium and os.environ.get('POETICS_E2E_BROWSER', 'chromium') != 'webkit':
+        try:
+            return playwright.chromium.launch(headless=True, executable_path=chromium, args=CHROMIUM_ARGS)
+        except Error as exc:
+            # Sandboxed macOS shells reject Chromium's MachPortRendezvousServer bootstrap
+            # registration; WebKit is the native engine and launches without it.
+            print(f'Chromium launch failed ({exc.message.splitlines()[0]}); falling back to WebKit', flush=True)
+    return playwright.webkit.launch(headless=True)
+
+
 def run(origin, mock, artifacts, executable=None, selected=None, cdp_url=None):
     chosen = selected or list(CASES)
     assert all(name in CASES for name in chosen), f'Unknown case; choose from {list(CASES)}'
     results = []
     with sync_playwright() as playwright:
-        if cdp_url and urlsplit(cdp_url).hostname not in ('127.0.0.1', 'localhost', '::1'):
-            raise ValueError('CDP attachment must use a loopback automation browser')
-        # Use WebKit (Safari engine) on macOS to avoid browser sandbox restrictions
-        # WebKit is native to macOS and has better system integration than Chromium/Firefox
-        if cdp_url:
-            # CDP is Chromium-specific; fallback to direct launch if CDP requested
-            browser = playwright.chromium.connect_over_cdp(cdp_url)
-        else:
-            browser = playwright.webkit.launch(headless=True)
+        browser = launch_browser(playwright, executable, cdp_url)
+        engine = f'{browser.browser_type.name} {browser.version}'
+        print(f'Browser: {engine}', flush=True)
         for name in chosen:
             mock.backend.reset(role='station_manager' if name == 'mobile' else 'super_admin')
             h = Harness(browser, origin, mock, artifacts, mobile=name == 'mobile')
@@ -359,6 +459,7 @@ def run(origin, mock, artifacts, executable=None, selected=None, cdp_url=None):
         if not cdp_url:
             browser.close()
     return {'scope': 'Real Vite React UI + localhost HTTP contract fixtures + mocked Phoenix transport',
+        'browser': engine,
         'limitations': ['No deployed Supabase/RLS, OAuth/Stripe/email, physical headset or camera QR decoding proof',
             'Offline replay scenarios cover a single browser station, not duplicate admission across disconnected stations',
             'Browser assertions require a successful browser run; fixture tests alone do not prove the UI'],

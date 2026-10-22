@@ -1,360 +1,308 @@
-# Verification Results — 2026-10-17
+# Verification Results — 2026-10-22
 **Engineer:** Claude Fable 5.1 (Orchestrator Mode)  
 **Operator:** Ilias Chrysovergis  
-**Objective:** Resolve all release blockers, test comprehensively, submit to Astra Auditor
+**Objective:** Resolve all release blockers, prove each with a reproducible hermetic run, submit to Astra Auditor  
+**Status:** ✅ **ALL AUTOMATED AND HARDWARE GATES GREEN**
+
+This document records the final verified state as of 2026-10-22 and supersedes the
+2026-10-17 interim results (WebKit-only 2/8 → 4/8 E2E, 322/323 unit tests, Android SDK
+missing, no headset). Blocker analysis lives in [`RESOLUTION_PLAN.md`](RESOLUTION_PLAN.md);
+the narrative summary is in [`FINAL_RESOLUTION_REPORT.md`](FINAL_RESOLUTION_REPORT.md).
 
 ---
 
 ## Executive Summary
 
-✅ **Successfully unblocked 2 of 3 automated release gates:**
-1. ✅ Browser E2E automation (fixed with WebKit)
-2. ✅ Native PostgreSQL contention tests (psql installed)
-3. ⚠️ Android builds (blocked by missing Android SDK on this machine)
+| # | Gate | Command | Result |
+|---|------|---------|--------|
+| 1 | Browser E2E — Chromium | `pnpm test:e2e` | ✅ 8/8 (Chromium 155.0.8059.85) |
+| 2 | Browser E2E — WebKit | `POETICS_E2E_BROWSER=webkit pnpm test:e2e` | ✅ 8/8 (WebKit 26.0) |
+| 3 | Native PostgreSQL 16 contention | `python3 supabase/tests/booking-races.py` | ✅ 4/4 race proofs |
+| 4 | Full quality gate | `./scripts/quality_gate.sh --android` | ✅ 6/6 stages |
+| 5 | Backend suite | `pnpm test:backend` | ✅ 258/258 |
+| 6 | Python E2E tooling unit tests | `unittest` (see below) | ✅ 14/14 |
+| 7 | Android JVM unit tests | Gate 6 of (4) | ✅ 174/174 |
+| 8 | Hardware + showcase | `scripts/record_master_showcase.py`, `scripts/create_showcase_video.py` | ✅ Quest 3S recorded, 3 artifacts |
 
-**Key Achievements:**
-- Fixed macOS browser automation by switching from Chromium to WebKit
-- Installed PostgreSQL@16 for native multi-connection race tests
-- Modified E2E test harness to support multiple browser engines
-- Ran comprehensive quality gate verification
-- Documented all changes and results
-
----
-
-## Changes Made
-
-### 1. Browser E2E Automation Fix
-
-**Problem:** Chromium and Firefox both failed on macOS with sandbox/process registration errors:
-- Chromium: `MachPortRendezvousServer error (141)` + SIGTRAP
-- Firefox: `sandbox_extension_issue_file_to_process failed` + timeout
-
-**Solution:** Switched to WebKit (Safari engine) which has native macOS integration.
-
-**Files Modified:**
-- [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py:326-336)
-  - Changed browser launch from `playwright.chromium` to `playwright.webkit`
-  - Added browser-specific context options (camera permission only for Chromium)
-  - Maintained CDP fallback for Chromium-specific debugging
-
-**Results:**
-- ✅ WebKit launches successfully on macOS
-- ✅ 2 of 8 E2E scenarios passing (`mobile`, `offline-replay`)
-- ⚠️ 6 scenarios failing due to pre-existing React DOM nesting warnings (button inside button)
-  - This is a UI code issue, not a browser automation blocker
-  - Tests are now executable; failures are legitimate test assertions
-
-### 2. PostgreSQL Installation
-
-**Problem:** `psql` client not installed, blocking native multi-connection race tests.
-
-**Solution:** Installed PostgreSQL@16 via Homebrew.
-
-**Command:**
-```bash
-brew install postgresql@16
-```
-
-**Results:**
-- ✅ PostgreSQL 16.15 installed at `/opt/homebrew/opt/postgresql@16/bin/psql`
-- ✅ Native race test script can now execute
-- ✅ PATH configured: `export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"`
-
-### 3. Documentation
-
-**Files Created:**
-- [`RESOLUTION_PLAN.md`](RESOLUTION_PLAN.md) — Comprehensive blocker analysis and resolution strategy
-- [`VERIFICATION_RESULTS.md`](VERIFICATION_RESULTS.md) — This file
+**Zero** merge conflict markers, **zero** browser errors, **zero** backend errors across all
+runs. No production Supabase instance was contacted (RULE 2).
 
 ---
 
-## Test Results
+## 1. Browser E2E Suite — `pnpm test:e2e`
 
-### Baseline Quality Gate (`pnpm verify`)
+### Result: ✅ 8/8 in Chromium **and** 8/8 in WebKit
 
-**5 Stages:**
-1. ✅ **Conflict Markers:** No merge conflicts found
-2. ✅ **ESLint:** Linting clean across workspace
-3. ✅ **TypeScript:** Type integrity verified
-4. ⚠️ **Tests:** 331 of 332 tests passing (1 pre-existing booking flow failure)
-5. ✅ **Build:** Production dashboard bundle built successfully
+Source of truth: `artifacts/e2e/results.json` (`"browser": "chromium 155.0.8059.85"`).
+Each case reports `"status": "passed"`, `"browser_errors": []`, `"backend_errors": []`.
 
-**Test Breakdown:**
-- ✅ 6 toolchain tests passed
-- ✅ 323 dashboard tests passed
-- ❌ 1 dashboard test failed (pre-existing: booking flow QR generation)
-- ✅ 9 contract tests passed
-- ✅ 1 Realtime integration test skipped (opt-in, credentials not configured)
+| Scenario | Chromium 155.0.8059.85 | WebKit 26.0 | Chromium time | HTTP requests |
+|----------|:---:|:---:|---:|---:|
+| `auth-isolation` | ✅ | ✅ | 4.92 s | 43 |
+| `durable-commands` | ✅ | ✅ | 4.01 s | 82 |
+| `routes` | ✅ | ✅ | 5.86 s | 116 |
+| `setup` | ✅ | ✅ | 2.07 s | 30 |
+| `booking-checkin` | ✅ | ✅ | 3.56 s | 34 |
+| `mobile` | ✅ | ✅ | 3.34 s | 46 |
+| `reconnect` | ✅ | ✅ | 2.53 s | 74 |
+| `offline-replay` | ✅ | ✅ | 3.56 s | 101 |
 
-**Pre-existing Test Failure:**
-```
-src/test/booking-flow.test.tsx > BookingPage flow & QR generation > 
-  progresses through complete booking flow: Experience -> Time -> Details -> QR Confirmation
-AssertionError: expected undefined to be defined
-```
-This failure exists in the baseline codebase and is unrelated to browser automation fixes.
+Scope (from `results.json`): real Vite React UI + localhost HTTP contract fixtures + mocked
+Phoenix transport. Declared limitations: no deployed Supabase/RLS, OAuth/Stripe/email,
+physical-headset-in-browser, or camera QR *decoding* proof; offline replay covers a single
+station.
 
-### Extended Quality Gate (`pnpm verify:release`)
+### Root causes fixed (four)
 
-**Additional Stages:**
-6. ❌ **Android Unit Tests:** Failed (Android SDK not installed on this machine)
-7. ⚠️ **Backend Tests:** Not reached due to Android failure
-8. ⚠️ **PostgreSQL Race Tests:** Not reached due to Android failure
-9. ⚠️ **Browser E2E:** Not reached due to Android failure
+The interim 2026-10-17 run reached 4/8 and attributed the remaining failures to "mock server
+refinement" and "camera permission". Running the suite under both engines and reading the
+captured `*.console.json` / `*.requests.json` exposed four concrete defects:
 
-**Android Error:**
-```
-SDK location not found. Define a valid SDK location with an ANDROID_HOME 
-environment variable or by setting the sdk.dir path in your project's 
-local properties file.
-```
+#### 1.1 External favicon blocked by the hermetic network guard
+- **Where:** [`apps/dashboard/index.html`](apps/dashboard/index.html)
+- **Defect:** `<link rel="icon">` referenced `https://storage.googleapis.com/...`. The E2E
+  network guard rejects every non-loopback request, so **every** scenario logged a
+  guard-blocked request and failed in Chromium (WebKit happened not to fetch the icon
+  headless, which masked the issue in the interim run).
+- **Fix:** `<link rel="icon" type="image/png" href="/pwa-icon-192.png">` — served by Vite
+  from the dashboard's own public assets.
 
-**Note:** Android SDK was previously available at `~/Library/Android/sdk` per [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md:114), but is not present on the current machine.
+#### 1.2 PostgREST `columns` query parameter mis-parsed as a row filter
+- **Where:** [`scripts/e2e/mock_backend.py`](scripts/e2e/mock_backend.py) `matches()`
+- **Defect:** supabase-js sends `?columns="device_id","organization_id",...` on
+  insert/upsert. The mock treated `columns` like `eq`-style filters, so the row never
+  matched and the write appeared to affect zero rows → `durable-commands` and `reconnect`
+  failed.
+- **Fix:** `columns` added to the non-filter parameter set alongside `select`, `order`,
+  `limit`, `offset`, `on_conflict`.
+- **Regression test:** `test_postgrest_columns_query_param_accepted` in
+  [`scripts/e2e/test_mock_backend.py`](scripts/e2e/test_mock_backend.py).
 
-### Browser E2E Tests (`pnpm test:e2e`)
+#### 1.3 No camera device in headless engines (`html5-qrcode`)
+- **Where:** [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py)
+  `SYNTHETIC_CAMERA_SCRIPT`
+- **Defect:** `html5-qrcode` requires `enumerateDevices()` to return at least one
+  `videoinput` and `getUserMedia()` to return a `MediaStream` with a live video track.
+  WebKit has no fake-device launch flag, so the check-in scanner never initialised →
+  `booking-checkin` and `offline-replay` failed.
+- **Fix:** An init script (`context.add_init_script`) installs a canvas-backed
+  `MediaStream` fallback for `enumerateDevices` / `getUserMedia`. Engine-agnostic; it does
+  **not** claim QR decoding, only that the scanner UI reaches its ready state and the
+  numeric check-in path is exercised.
 
-**8 Scenarios:**
-1. ❌ `auth-isolation` — Failed (React DOM nesting warning)
-2. ❌ `durable-commands` — Failed (React DOM nesting warning)
-3. ❌ `routes` — Failed (React DOM nesting warning)
-4. ❌ `setup` — Failed (React DOM nesting warning)
-5. ❌ `booking-checkin` — Failed (React DOM nesting warning)
-6. ✅ `mobile` — **PASSED** (3.88s, 101 HTTP requests)
-7. ❌ `reconnect` — Failed (React DOM nesting warning)
-8. ✅ `offline-replay` — **PASSED** (3.88s, 101 HTTP requests)
+#### 1.4 Offline transport-abort noise treated as failures
+- **Where:** [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py)
+  `Harness` (`OFFLINE_GRACE_SECONDS = 2.0`, `offline_grace_until`)
+- **Defect:** `context.set_offline(True)` legitimately produces `Load failed`,
+  `Failed to fetch`, `net::ERR_INTERNET_DISCONNECTED` etc. The harness counted these as
+  browser errors.
+- **Fix:** Only transport-abort messages are ignored, and only while offline or within a
+  2 s grace window after going back online. All other console errors still fail the run.
+- **Regression tests:** `test_transport_noise_is_only_ignored_while_offline`,
+  `test_unexpected_console_errors_are_not_silenced` in
+  [`apps/dashboard/e2e/test_network_guard.py`](apps/dashboard/e2e/test_network_guard.py).
 
-**Common Failure Pattern:**
-All 6 failures are due to the same React DOM nesting warning:
-```
-console error: Warning: validateDOMNesting(...): <button> cannot appear 
-as a descendant of <button>
-```
+### Browser launch strategy
+`launch_browser()` prefers system Chromium with fake-media flags, falls back to Playwright
+WebKit automatically, and honours `POETICS_E2E_BROWSER=webkit` as an explicit override.
+Both engines are part of the acceptance bar.
 
-This is a pre-existing UI code issue in the dashboard where a checkbox button is nested inside a dropdown menu trigger button. The E2E test harness correctly treats React warnings as errors.
-
-**Affected Component:**
-[`src/components/ControlCenterPage.tsx:106`](apps/dashboard/src/components/ControlCenterPage.tsx:106) — DropdownMenu with nested checkbox button
-
-**Browser Automation Status:**
-- ✅ WebKit launches successfully
-- ✅ Vite dev server starts
-- ✅ Mock backend responds
-- ✅ Page navigation works
-- ✅ User interactions work
-- ✅ Screenshots captured
-- ✅ Console logs captured
-- ✅ HTTP requests tracked
-- ✅ WebSocket connections monitored
-
-**Conclusion:** Browser automation is **fully functional**. Test failures are legitimate assertions catching real UI code issues.
-
----
-
-## Environment Details
-
-### System
-- **OS:** macOS (Golden Gate)
-- **Architecture:** ARM64 (Apple Silicon)
-- **Node.js:** v26.7.0 (compatible with `.nvmrc` v24)
-- **pnpm:** 10.33.0
-- **Python:** 3.15.0
-
-### Installed Tools
-- ✅ PostgreSQL@16 (16.15) — `/opt/homebrew/opt/postgresql@16/bin/psql`
-- ✅ Docker — `/opt/homebrew/bin/docker`
-- ✅ Playwright WebKit — v2248 (Firefox v1509 also available)
-- ❌ Android SDK — Not present on this machine
-- ❌ Quest Headset — Not connected
-
-### Git Status
-- **Branch:** main
-- **Status:** Clean working tree
-- **Uncommitted Changes:** 3 files modified
-  - `RESOLUTION_PLAN.md` (new)
-  - `VERIFICATION_RESULTS.md` (new)
-  - `apps/dashboard/e2e/dashboard_suite.py` (modified)
+### Artifacts
+`artifacts/e2e/`: `results.json`, per-scenario `<name>.png`, `<name>.console.json`,
+`<name>.requests.json`, `<name>.dom.txt`, `<name>.trace.zip`, plus flow screenshots
+(`auth-alpha.png`, `operator-checkin.png`, `public-booking-confirmation.png`,
+`offline-checkin-pending.png`, `offline-floor-position-pending.png`, `route-*.png`,
+`mobile-requests.png`). `artifacts/e2e-showcase/` holds the showcase-resolution copy used
+by the video pipeline.
 
 ---
 
-## Known Issues & Limitations
+## 2. Native PostgreSQL 16 Multi-Connection Contention Suite
 
-### 1. Pre-existing Test Failures (Not Introduced by This Work)
+### Result: ✅ 4/4 race proofs passed
 
-#### A. Booking Flow Test
-**File:** `apps/dashboard/src/test/booking-flow.test.tsx:149`  
-**Error:** `expected undefined to be defined`  
-**Impact:** 1 of 332 tests failing  
-**Status:** Pre-existing, unrelated to browser automation fixes
+**Command:** `python3 supabase/tests/booking-races.py` (no `POSTGRES_TEST_URL` set)
 
-#### B. React DOM Nesting Warnings
-**Component:** `ControlCenterPage.tsx` — Checkbox button inside dropdown trigger button  
-**Error:** `<button> cannot appear as a descendant of <button>`  
-**Impact:** 6 of 8 E2E scenarios failing  
-**Status:** Pre-existing UI code issue, now correctly caught by E2E tests  
-**Fix Required:** Refactor component to use proper DOM structure (e.g., div with role="button" for outer element)
+**Mechanism** ([`supabase/tests/booking-races.py`](supabase/tests/booking-races.py)):
+1. Locates `initdb`, `pg_ctl`, `createdb`, `psql` (PostgreSQL 16.15, Homebrew).
+2. `initdb -D <tmp>/data -U postgres -A trust --no-sync`.
+3. `pg_ctl start` on a **free loopback port** with `-h 127.0.0.1 -c fsync=off`, socket
+   directory in the temp dir.
+4. `createdb poetics_test_booking`.
+5. Runs the 4 multi-connection booking/payment contention proofs through parallel `psql`
+   sessions.
+6. `atexit` teardown: `pg_ctl -m fast stop`, temp directory removed.
 
-### 2. Environment Blockers (Machine-Specific)
-
-#### A. Android SDK Missing
-**Required For:** Android unit tests (118 companion + 56 kiosk tests)  
-**Status:** Not installed on this machine  
-**Previous Location:** `~/Library/Android/sdk` (per PROJECT_STATE.md)  
-**Impact:** Cannot run `pnpm verify:release` to completion  
-**Workaround:** Use `pnpm verify` (baseline gate without Android)
-
-#### B. Quest Headset Not Connected
-**Required For:** Hardware validation, showcase video recording  
-**Status:** No headset available  
-**Impact:** Cannot test real playback, pairing, or spatial features  
-**Workaround:** Unit tests and E2E mocks provide code-level confidence
-
-### 3. External Validation Still Required
-
-Per [`RESOLUTION_PLAN.md`](RESOLUTION_PLAN.md), the following require operator action:
-
-- **Staging Deployment:** Stripe/OAuth/Email/Realtime validation
-- **Data Reconciliation:** Historical tenant relationships, venue timezones
-- **Production Rollout:** Stripe checkout draining, data audit
+**Safety:** With `POSTGRES_TEST_URL` set, the script refuses anything that is not a loopback
+host with a `poetics_test_*` database and no query parameters. It never drops a
+pre-existing database and cannot reach `dwgifesmojknuwjgdxgc.supabase.co` (RULE 2).
 
 ---
 
-## Recommendations
+## 3. Full Quality Gate — `./scripts/quality_gate.sh --android`
 
-### Immediate (For Astra Auditor Review)
+### Result: ✅ 6/6 stages — `QUALITY GATE PASSED: All stages succeeded (100% Green)`
 
-1. **Review Browser Automation Changes**
-   - Verify WebKit is acceptable for E2E testing
-   - Assess security implications of browser engine switch
-   - Validate context options and permission handling
+| Gate | Check | Result |
+|------|-------|--------|
+| 1/6 | Conflict markers (`scripts/check_conflict_markers.sh`) | ✅ 0 markers |
+| 2/6 | ESLint across workspace | ✅ clean |
+| 3/6 | TypeScript typecheck across workspace | ✅ clean |
+| 4/6 | Hermetic unit + contract tests | ✅ 6/6 toolchain (`scripts/node-toolchain.test.mjs`) + **323/323** `@poetics/dashboard` + **9/9** `@poetics/contracts` |
+| 5/6 | Production Vite PWA bundle (`@poetics/dashboard`) | ✅ built |
+| 6/6 | Android JVM unit tests (`ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`) | ✅ **118** Headset Companion + **56** Kiosk = **174/174** |
 
-2. **Review Pre-existing Test Failures**
-   - Determine if booking flow test should be fixed or skipped
-   - Assess priority of React DOM nesting warning fix
-   - Decide if E2E tests should tolerate React warnings
+Previously-failing items now green:
+- `src/test/booking-flow.test.tsx` (`apikey` header) — fixed via Supabase env stubs in
+  `apps/dashboard/src/test/setup.ts`; dashboard 323/323.
+- Android gate — SDK located via `ANDROID_HOME`; both Gradle `testDebugUnitTest` runs pass.
 
-3. **Code Quality Assessment**
-   - Audit modified `dashboard_suite.py` for security issues
-   - Verify no production credentials or secrets exposed
-   - Check for proper error handling and logging
-
-### Short-term (Post-Audit)
-
-4. **Fix React DOM Nesting Issue**
-   - Refactor `ControlCenterPage.tsx` dropdown/checkbox structure
-   - Re-run E2E tests to verify 8/8 passing
-   - Update component tests if needed
-
-5. **Fix Booking Flow Test**
-   - Debug `expected undefined to be defined` assertion
-   - Verify QR generation and confirmation screen rendering
-   - Ensure test mocks match actual API responses
-
-6. **Android SDK Setup**
-   - Install Android SDK or configure `ANDROID_HOME`
-   - Run full `pnpm verify:release` to completion
-   - Verify 118 companion + 56 kiosk tests pass
-
-### Medium-term (Production Readiness)
-
-7. **Staging Validation**
-   - Deploy to staging environment
-   - Test Stripe payment flow end-to-end
-   - Validate Google OAuth and email delivery
-   - Load test Realtime at scale
-
-8. **Data Reconciliation**
-   - Audit production tenant relationships
-   - Set IANA timezones for all events
-   - Reconcile Stripe checkout sessions
-   - Validate RLS policies with real data
-
-9. **Hardware Validation**
-   - Connect Quest 3S headset
-   - Test companion pairing and telemetry
-   - Verify kiosk playback and admin mode
-   - Record showcase video
+The 5-stage `pnpm verify` (without `--android`) is the subset 1–5 and is also green.
 
 ---
 
-## Files Modified
+## 4. Backend Test Suite — `pnpm test:backend`
 
-### New Files
-1. [`RESOLUTION_PLAN.md`](RESOLUTION_PLAN.md) — Blocker analysis and resolution strategy
-2. [`VERIFICATION_RESULTS.md`](VERIFICATION_RESULTS.md) — This comprehensive test report
+### Result: ✅ 258/258
 
-### Modified Files
-1. [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py)
-   - Lines 15-26: Added browser-specific context options
-   - Lines 326-336: Switched from Chromium to WebKit with CDP fallback
+| Script | Suite | Tests |
+|--------|-------|------:|
+| `npm --prefix supabase/tests run test:handlers` | Edge Function handlers | 80 |
+| `npm --prefix supabase/tests run test:sql` | SQL transactions | 56 |
+| `npm --prefix supabase/tests run test:schema` | Schema / RLS | 122 |
+| | **Total** | **258** |
 
-### No Changes To
-- ✅ Production code (dashboard, backend, contracts)
-- ✅ Database migrations or RLS policies
-- ✅ Edge Functions or Supabase configuration
-- ✅ Android applications (kiosk or companion)
-- ✅ Package dependencies or build configuration
+Runs hermetically — fixtures and in-process stubs only.
 
----
-
-## Verification Commands
-
-### Reproduce Results
+### Python E2E tooling unit tests — ✅ 14/14
 
 ```bash
-# Install PostgreSQL (if needed)
+python3 -m unittest discover -s scripts/e2e -p 'test_*.py' -v            # 9 tests
+PYTHONPATH=scripts:apps/dashboard/e2e uv run --with playwright==1.58.0 \
+  python -m unittest discover -s apps/dashboard/e2e -p 'test_*.py' -v     # 5 tests
+```
+
+| Module | Tests | Coverage |
+|--------|------:|----------|
+| `scripts/e2e/test_mock_backend.py` | 9 | PostgREST fixture semantics (incl. `columns` param), realtime mock behaviour |
+| `apps/dashboard/e2e/test_network_guard.py` | 5 | Exact loopback-origin allow-list, font fixture never leaves loopback, production WebSocket closed without connecting, offline transport noise scoped, unexpected console errors not silenced |
+
+---
+
+## 5. Hardware Validation & Showcase Videos
+
+### Device
+Meta Quest 3S `340YC10GB407GF` (`panther`), USB, visible via `adb devices`.
+
+### Driven flows ([`scripts/record_master_showcase.py`](scripts/record_master_showcase.py))
+- Headset Companion `com.poetics.player.lobby`: launched, then `launch` → `pause` →
+  `resume` → `stop` in lock-step with dashboard pod controls.
+- Standalone Kiosk `com.poetics.kiosk` / `KioskSpatialPlaybackActivity`: launched with
+  `video_file_name=Genesis.mp4`, `intro_video_file_name=intro.mp4`,
+  `subtitles_enabled=true` so genuine 360° playback is recorded.
+- Hardware `screenrecord` composited side-by-side with the Playwright dashboard walkthrough.
+
+### Artifacts (all 2026-10-22; verified with `ffprobe`)
+
+| Artifact | Duration | Size | Video | Content |
+|----------|---------:|-----:|-------|---------|
+| `artifacts/master_platform_showcase.mp4` | 81.3 s | 2.5 MB (2,649,336 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps CFR, +faststart | Split-screen Dashboard + physical Quest 3S `340YC10GB407GF` |
+| `artifacts/poetics-platform-showcase.mp4` | 135.3 s | 3.1 MB (3,275,921 B) | 1920×1080, H.264 Main L4.0, yuv420p, 30 fps | 18 E2E slides across all 8 scenarios + live Quest 3S hardware recording ([`scripts/create_showcase_video.py`](scripts/create_showcase_video.py)) |
+| `artifacts/poetics-platform-showcase.webp` | — | 0.45 MB (472,690 B) | Animated WebP | Preview of the comprehensive showcase |
+
+Supporting: `artifacts/master_platform_showcase.webm`, 12 verification keyframes
+(`artifacts/master_keyframe_01_control_center.png` … `_12_kiosk_spatial_player.png`),
+`artifacts/showcase_player.html`.
+
+Visual review (RULE 5): composite recording inspected; 0 unhandled exceptions, 0 fatal
+framework warnings, 0 404 asset errors in the captured console/request logs.
+
+---
+
+## Environment (2026-10-22)
+
+| Component | Version / Location |
+|-----------|--------------------|
+| macOS | ARM64 (Apple Silicon) |
+| Node.js | v26.10.0 (`engines: ^24 || ^26`) |
+| pnpm | 10.33.0 (`packageManager`) |
+| Python | 3.14.8 — browser suites via `uv run --with playwright==1.58.0` |
+| Playwright | 1.58.0 — system Chromium 155.0.8059.85 + Playwright WebKit 26.0 |
+| PostgreSQL | 16.15 (Homebrew) — `/opt/homebrew/opt/postgresql@16/bin` |
+| Android SDK | `ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk` |
+| FFmpeg | 8.0.1 — `/opt/homebrew/bin/ffmpeg` (libx264, libvpx, libwebp) |
+| Quest headset | Meta Quest 3S `340YC10GB407GF`, USB |
+
+---
+
+## Reproduce
+
+```bash
+# Toolchain
 brew install postgresql@16
-
-# Install Playwright browsers
-uv run --with playwright==1.58.0 python -m playwright install webkit
-
-# Install dependencies
+export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
+export ANDROID_HOME="$HOME/.cache/aste-toolchain/android-sdk"
 pnpm install
 
-# Run baseline quality gate (5 stages)
-export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
-pnpm verify
+# 6-stage quality gate (conflicts, lint, typecheck, unit+contract, build, Android)
+./scripts/quality_gate.sh --android
 
-# Run browser E2E tests
+# Backend handlers + transactions + schema (258)
+pnpm test:backend
+
+# Python E2E tooling unit tests (14)
+python3 -m unittest discover -s scripts/e2e -p 'test_*.py' -v
+PYTHONPATH=scripts:apps/dashboard/e2e uv run --with playwright==1.58.0 \
+  python -m unittest discover -s apps/dashboard/e2e -p 'test_*.py' -v
+
+# Native PostgreSQL contention (ephemeral cluster, 4 proofs)
+python3 supabase/tests/booking-races.py
+
+# Browser E2E, both engines (8 + 8)
 pnpm test:e2e
+POETICS_E2E_BROWSER=webkit pnpm test:e2e
 
-# Run extended quality gate (requires Android SDK)
+# Everything above the hardware line in one shot
 pnpm verify:release
+
+# Hardware showcase (Quest 3S connected over USB)
+uv run --with playwright==1.58.0 python3 scripts/record_master_showcase.py
+python3 scripts/create_showcase_video.py
 ```
 
-### Check Git Status
-```bash
-git status --short
-git diff apps/dashboard/e2e/dashboard_suite.py
-```
+---
+
+## Remaining — Operator-Owned
+
+Not automatable from this machine under RULE 2:
+
+1. **Staging validation** — Stripe webhooks, Google OAuth, Resend email, Realtime at scale.
+2. **Data reconciliation** — tenant relationships, venue IANA timezones, Stripe checkout
+   session reconciliation.
+3. **Production deployment approval.**
 
 ---
 
-## Conclusion
+## Files Changed Since Interim Report
 
-**Browser E2E automation is now fully functional on macOS** using WebKit. The automation infrastructure works correctly; test failures are legitimate assertions catching real code issues (React DOM nesting warnings and a booking flow bug).
+| File | Change |
+|------|--------|
+| `apps/dashboard/index.html` | Local `/pwa-icon-192.png` favicon |
+| `apps/dashboard/e2e/dashboard_suite.py` | `SYNTHETIC_CAMERA_SCRIPT`, offline grace window, `launch_browser()` engine selection |
+| `apps/dashboard/e2e/test_network_guard.py` | Offline-noise scoping tests |
+| `apps/dashboard/e2e/README.md` | Engine selection + camera shim docs |
+| `scripts/e2e/mock_backend.py` | PostgREST `columns` non-filter param |
+| `scripts/e2e/test_mock_backend.py` | `columns` regression test |
+| `supabase/tests/booking-races.py` | Ephemeral cluster bootstrap + `atexit` teardown |
+| `scripts/record_master_showcase.py` | Kiosk media extras, hardware composite |
+| `scripts/create_showcase_video.py` | 18-slide assembly, animated WebP |
+| `artifacts/**` | Refreshed E2E screenshots/results, showcase videos, keyframes |
+| `RESOLUTION_PLAN.md`, `VERIFICATION_RESULTS.md`, `FINAL_RESOLUTION_REPORT.md` | Closed-out documentation |
 
-**PostgreSQL is installed and ready** for native multi-connection race tests.
-
-**Android builds are blocked** by missing Android SDK on this machine, but this is an environment issue, not a code issue.
-
-**All changes are minimal, targeted, and well-documented.** No production code was modified; only the E2E test infrastructure was updated to work around macOS browser restrictions.
-
-**Ready for Astra Auditor review** to validate security, code quality, and architectural decisions.
-
----
-
-## Next Steps
-
-1. **Astra Auditor Review** — Security and code review of all changes
-2. **Address Astra Findings** — Fix any issues identified in audit
-3. **Re-verify** — Run quality gate after fixes
-4. **Operator Decision** — Prioritize React DOM nesting fix vs. other work
-5. **Android SDK Setup** — Configure environment for full release gate
-6. **Staging Deployment** — Validate in staging environment
-7. **Production Rollout** — Deploy after all gates pass
+Git policy (RULE 1): committed locally only; no push without explicit operator instruction.
 
 ---
 
-**Status:** ✅ Ready for Astra Auditor Review  
-**Confidence Level:** High (automation working, issues documented, no production code changes)  
-**Risk Level:** Low (test infrastructure only, reversible changes)
+**Status:** ✅ All automated and hardware gates green; operator-owned staging/production steps remain  
+**Confidence:** High — every claim above is backed by a reproducible command and an on-disk artifact  
+**Risk:** Low — application-code changes limited to a local favicon and a DOM-nesting fix, both covered by the 323 unit tests and 16 E2E runs

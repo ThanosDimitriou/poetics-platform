@@ -172,6 +172,11 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
             // QR scan tick - no decoded result yet
           },
         );
+        if (!active) {
+          // Cleanup ran while the camera was still starting (stop() is a no-op before
+          // start() settles); release the camera now that it is actually running.
+          try { scanner.stop().catch(() => {}); } catch { /* ignore */ }
+        }
       } catch (err: unknown) {
         if (active) {
           console.error('Camera error:', err);
@@ -243,9 +248,10 @@ export function QrScannerDialog({ open, onOpenChange }: QrScannerDialogProps) {
             </div>
           )}
 
-          {/* Camera scanner viewport */}
-          {scanState === 'idle' && inputMode === 'scan' && (
-            <div className="w-full space-y-3">
+          {/* Camera scanner viewport — kept mounted (hidden) in manual mode so a still-starting
+              camera is never torn out of the document mid play(), which Chromium reports as an error. */}
+          {scanState === 'idle' && (
+            <div className={cn('w-full space-y-3', inputMode !== 'scan' && 'hidden')}>
               {cameraError ? (
                 <div className="flex flex-col items-center gap-3 py-4">
                   <div className="flex items-center gap-3 p-3 rounded-lg border border-destructive/30 bg-destructive/10 w-full">

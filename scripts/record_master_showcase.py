@@ -25,6 +25,8 @@ import subprocess
 from playwright.sync_api import sync_playwright
 
 DEVICE_SERIAL = "340YC10GB407GF"
+KIOSK_VIDEO = os.environ.get("KIOSK_VIDEO", "Genesis.mp4")
+KIOSK_INTRO_VIDEO = os.environ.get("KIOSK_INTRO_VIDEO", "intro.mp4")
 TMP_DIR = "/tmp/poetics_master_showcase"
 ARTIFACTS_DIR = os.environ.get(
     "ARTIFACTS_DIR",
@@ -238,8 +240,11 @@ def main():
         page.evaluate("() => { window.showcase.switchTab('kiosk'); window.showcase.setStageBanner('Hardware Test: Standalone Offline Kiosk APK (Meta Spatial SDK 360°)'); }")
         page.wait_for_timeout(1500)
 
-        # Launch Standalone Kiosk Player
-        adb("shell 'am start -n com.poetics.kiosk/com.poetics.kiosk.playback.KioskSpatialPlaybackActivity'")
+        # Launch Standalone Kiosk Player. KioskSpatialPlaybackActivity.processIntent()
+        # finishes immediately unless video_file_name names an existing file in
+        # /sdcard/PoeticsVideos/, so the media extras are required for real playback.
+        adb("shell 'am start -n com.poetics.kiosk/com.poetics.kiosk.playback.KioskSpatialPlaybackActivity "
+            f"--es video_file_name {KIOSK_VIDEO} --es intro_video_file_name {KIOSK_INTRO_VIDEO} --ez subtitles_enabled true'")
         page.wait_for_timeout(8000)
 
         page.close()
@@ -347,11 +352,21 @@ def main():
     # Generate animated WebP preview
     webp_path = f"{ARTIFACTS_DIR}/master_platform_showcase.webp"
     print("Generating animated WebP preview...")
+    frames_dir = f"{TMP_DIR}/webp_frames"
+    os.makedirs(frames_dir, exist_ok=True)
     subprocess.run([
         "/opt/homebrew/bin/ffmpeg", "-y", "-i", final_mp4,
-        "-vf", "fps=5,scale=800:-1:flags=lanczos",
-        "-loop", "0", webp_path
+        "-vf", "fps=3,scale=720:-2:flags=lanczos",
+        f"{frames_dir}/frame_%04d.png"
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    import glob
+    frames = sorted(glob.glob(f"{frames_dir}/frame_*.png"))
+    if frames and os.path.exists("/opt/homebrew/bin/img2webp"):
+        img2webp_cmd = ["/opt/homebrew/bin/img2webp", "-loop", "0", "-lossy", "-q", "75"]
+        for fr in frames:
+            img2webp_cmd.extend(["-d", "333", fr])
+        img2webp_cmd.extend(["-o", webp_path])
+        subprocess.run(img2webp_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"  ✓ Animated WebP saved: {webp_path}")
 
     # Generate Standalone HTML Player

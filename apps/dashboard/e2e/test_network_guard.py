@@ -46,6 +46,24 @@ class NetworkGuardTests(unittest.TestCase):
         self.harness.on_console(SimpleNamespace(type='warning', text='Warning: React invariant'))
         self.assertEqual(len(self.harness.errors), 2)
 
+    def test_transport_noise_is_only_ignored_while_offline(self):
+        noise = 'console error: Fetch API cannot load http://127.0.0.1:54329/rest/v1/pods due to access control checks.'
+        self.harness.report(noise)
+        self.assertEqual(len(self.harness.errors), 1, 'Online transport failures must still fail the case')
+        self.harness._set_offline = Mock()
+        self.harness.set_offline(True)
+        self.harness._set_offline.assert_called_once_with(True)
+        for text in (noise, 'pageerror: TypeError: Load failed', 'console error: TypeError: Failed to fetch',
+                     'console error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED'):
+            self.harness.report(text)
+        self.harness.report('console error: Unexpected app error while offline')
+        self.assertEqual(len(self.harness.errors), 2, 'Only transport aborts are attributed to the offline window')
+        self.harness.set_offline(False)
+        self.assertTrue(self.harness.offline_noise_expected(), 'Reconnect keeps a short grace window')
+        self.harness.offline_grace_until = 0
+        self.harness.report(noise)
+        self.assertEqual(len(self.harness.errors), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

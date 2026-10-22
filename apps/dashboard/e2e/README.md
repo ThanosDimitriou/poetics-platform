@@ -21,6 +21,19 @@ and `VITE_SUPABASE_PUBLISHABLE_KEY=local-e2e-public-key` in Vite's environment.
 Existing `.env` production values cannot take precedence over these overrides.
 Use `--api-port 54329` for a fixed backend port, `--port 4189` for another Vite
 port, or `--browser-executable /path/to/chromium` with an existing installation.
+Browser selection: `--cdp-url` attaches to Chromium; otherwise the runner launches
+headless Chromium from `--browser-executable` or the system
+`/Applications/Google Chrome.app` binary with fake media-stream flags, and falls
+back to Playwright WebKit when that launch raises (for example the macOS sandbox
+`MachPortRendezvousServer` restriction). Set `POETICS_E2E_BROWSER=webkit` to run
+WebKit directly; both engines must pass all eight scenarios. The harness installs
+an init script that gives html5-qrcode one `videoinput` device and a painted
+canvas `MediaStream` when native `getUserMedia` is unavailable or denied, so the
+check-in dialog starts without a real camera (no QR decoding is proven). While
+`context.set_offline(True)` is active (plus a two-second reconnect grace window)
+only transport abort messages (`access control checks`, `Load failed`,
+`Failed to fetch`, `NetworkError`, `net::ERR_*`) are ignored; other console
+errors still fail the case.
 The backend defaults to an OS-assigned free port. Vite uses `--strictPort`.
 Only the runner's own server process group is shut down on exit.
 
@@ -98,6 +111,8 @@ Chromium; sandboxed macOS shells may reject MachPort bootstrap registration.
 Treat a browser startup failure as failed/unverified, never as a skip/pass.
 
 Round-2 static integration review corrected the explicit experience-selection
-precondition, station-role entry route and hint-event assertions. These changes
-have Python syntax/fixture checks only; the eight browser scenarios remain
-unexecuted on this host because of the recorded browser startup blocker.
+precondition, station-role entry route and hint-event assertions. The eight
+browser scenarios were since executed on macOS in both system Chromium and
+Playwright WebKit (8/8 each) after the favicon moved to the local
+`/pwa-icon-192.png`; the previous external favicon was blocked by the guard in
+Chromium and failed every case.

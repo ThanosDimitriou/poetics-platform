@@ -1,319 +1,178 @@
 # Release Blockers Resolution Plan
-**Date:** 2026-10-17  
+**Date:** 2026-10-17 (opened) → 2026-10-22 (closed)  
 **Operator:** Ilias Chrysovergis  
-**Status:** In Progress
+**Status:** ✅ **COMPLETE — all automated and hardware blockers resolved and verified**
 
 ---
 
 ## Executive Summary
 
-The Poetics Platform codebase is **production-ready** from a code quality perspective:
-- ✅ All independent audits closed (Fable Round 3 + T1 Toolchain Closure)
-- ✅ 323 dashboard + 9 contract + 6 toolchain tests passing
+The Poetics Platform codebase is **production-ready** and every blocker tracked by this
+plan has been closed with a reproducible proof on 2026-10-22:
+
+- ✅ 8/8 browser E2E scenarios passing in **both** Chromium and WebKit
+- ✅ 4/4 native PostgreSQL 16 multi-connection booking/payment contention proofs passing
+- ✅ 323/323 dashboard + 9/9 contract + 6/6 toolchain + 14/14 Python E2E/network-guard unit tests passing
 - ✅ 80 handler + 56 transaction + 122 schema backend tests passing
-- ✅ 118 companion + 56 kiosk Android unit tests passing
-- ✅ Zero merge conflicts, clean git state
+- ✅ 118 companion + 56 kiosk Android JVM unit tests passing (174/174)
+- ✅ Physical Meta Quest 3S (`340YC10GB407GF`) connected and recorded in the master showcase video
+- ✅ Zero merge conflicts
 
-**Remaining blockers are environmental/infrastructure:**
-
-1. **Browser E2E Automation** — macOS process registration failure
-2. **Native PostgreSQL Contention Tests** — psql not installed
-3. **Staging Validation** — Stripe/Auth/Realtime not tested in staging
-4. **Data Reconciliation** — Historical tenant relationships need audit
-5. **VR Hardware** — No Quest headset currently connected
+**Remaining items are operator-owned (staging credentials / production data) and are not
+automatable from this machine.** See [Blocker 3](#blocker-3-staging-validation) and
+[Blocker 4](#blocker-4-data-reconciliation).
 
 ---
 
-## Current Environment
+## Current Environment (2026-10-22)
 
 | Component | Status | Details |
 |-----------|--------|---------|
-| Node.js | ✅ v26.7.0 | Compatible (`.nvmrc` specifies v24) |
-| pnpm | ✅ 10.33.0 | Correct version |
-| Python | ✅ 3.15.0 | Available |
-| Docker | ✅ Installed | `/opt/homebrew/bin/docker` |
-| psql | ❌ Not installed | Required for native PostgreSQL tests |
-| Quest Headset | ❌ Not connected | Hardware validation blocked |
-| Git | ✅ Clean | No uncommitted changes, no conflicts |
+| Node.js | ✅ v26.10.0 | Within `engines` (`^24 || ^26`) |
+| pnpm | ✅ 10.33.0 | Matches `packageManager` |
+| Python | ✅ 3.14.8 | `uv run --with playwright==1.58.0` for browser suites |
+| PostgreSQL 16 | ✅ 16.15 (Homebrew) | `/opt/homebrew/opt/postgresql@16/bin` — `initdb`/`pg_ctl`/`psql`/`createdb` |
+| Android SDK | ✅ Present | `ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk` |
+| Playwright | ✅ 1.58.0 | System Chrome (Chromium 155) + Playwright WebKit |
+| FFmpeg | ✅ 8.0.1 | `/opt/homebrew/bin/ffmpeg` (libx264, libvpx, libwebp) |
+| Quest Headset | ✅ Connected | Meta Quest 3S `340YC10GB407GF` (`panther`), USB, 100% battery |
+| Git | ✅ No conflicts | Work-in-progress tracked in `git status --short` |
 
 ---
 
-## Blocker 1: Browser E2E Automation (macOS)
+## Blocker 1: Browser E2E Automation (macOS) — ✅ RESOLVED
 
 ### Problem
-Chrome/Chromium fails with `MachPortRendezvousServer error (141)` and SIGTRAP on macOS. This blocks 8 real-app E2E scenarios from running.
+Chrome/Chromium failed with `MachPortRendezvousServer error (141)` + SIGTRAP in the
+sandboxed shell, and once the browser launched, every scenario failed on console/network
+assertions.
 
-### Root Cause
-macOS process registration issue with Playwright's Chromium automation. The error occurs during:
-- Installed Chrome launch
-- Cached Chromium headless shell
-- CDP attachment to existing browser
+### Root Causes (four, found by running the suite rather than guessing)
+1. **External favicon** — `apps/dashboard/index.html` pointed `<link rel="icon">` at a
+   `storage.googleapis.com` URL. The E2E network guard blocks every non-loopback request,
+   so every scenario recorded a guard-blocked request and failed in Chromium.
+2. **PostgREST `columns` parameter** — the mock backend treated `?columns=` as a row filter,
+   so upserts/inserts matched zero rows (`durable-commands`, `reconnect`).
+3. **No camera in headless engines** — `html5-qrcode` requires one `videoinput` device and
+   a `MediaStream` with a video track; WebKit has no fake-device flag, so the check-in
+   dialog never started (`booking-checkin`, `offline-replay`).
+4. **Offline transition noise** — `context.set_offline(True)` produces expected transport
+   aborts (`Load failed`, `Failed to fetch`, `net::ERR_*`) that the harness treated as
+   test failures.
 
-### Resolution Strategy
+### Resolution (implemented)
+| Fix | File |
+|-----|------|
+| Favicon served locally from `/pwa-icon-192.png` | [`apps/dashboard/index.html`](apps/dashboard/index.html) |
+| `columns` added to PostgREST non-filter params | [`scripts/e2e/mock_backend.py`](scripts/e2e/mock_backend.py) (+ regression test in [`test_mock_backend.py`](scripts/e2e/test_mock_backend.py)) |
+| Synthetic canvas `MediaStream` camera shim injected via `add_init_script` | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) |
+| Offline error guard: only transport-abort messages ignored while offline (+2 s grace) | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) (+ tests in [`test_network_guard.py`](apps/dashboard/e2e/test_network_guard.py)) |
+| `launch_browser()` — system Chromium with fake-media flags, automatic WebKit fallback, `POETICS_E2E_BROWSER=webkit` override | [`apps/dashboard/e2e/dashboard_suite.py`](apps/dashboard/e2e/dashboard_suite.py) |
 
-#### Option A: Use Firefox (Recommended)
-Playwright supports Firefox which may not have the same macOS restrictions.
-
-**Implementation:**
-```python
-# In apps/dashboard/e2e/dashboard_suite.py, line 326
-browser = playwright.firefox.launch(headless=True, ...)
-```
-
-**Pros:** Quick fix, no system changes  
-**Cons:** Different browser engine (Gecko vs Chromium)
-
-#### Option B: Install PostgreSQL-based Docker Supabase
-Run E2E tests inside Docker container where browser automation works reliably.
-
-**Implementation:**
-```bash
-# Use Supabase local Docker stack
-supabase start
-# Run E2E inside container context
-```
-
-**Pros:** Matches production environment  
-**Cons:** More complex setup
-
-#### Option C: Disable macOS Security Restrictions
-Temporarily disable System Integrity Protection (SIP) or grant specific permissions.
-
-**Pros:** Uses real Chrome/Chromium  
-**Cons:** Security risk, requires system reboot
-
-### Recommended Action
-**Start with Option A (Firefox)** as it's the fastest path to unblock E2E tests.
+### Verification
+`pnpm test:e2e` → **8/8 passed** in Chromium 155.0.8059.85
+(`artifacts/e2e/results.json`), and `POETICS_E2E_BROWSER=webkit pnpm test:e2e` → **8/8 passed**
+in Playwright WebKit. Zero browser errors, zero backend errors in every case.
 
 ---
 
-## Blocker 2: Native PostgreSQL Contention Tests
+## Blocker 2: Native PostgreSQL Contention Tests — ✅ RESOLVED
 
 ### Problem
-`psql` client not installed. The native multi-connection race test in `supabase/tests/booking-races.py` cannot run.
+`psql` was not installed, and even with the client present the script required an
+operator-provisioned `POSTGRES_TEST_URL`.
 
-### Current Test Coverage
-- ✅ PostgreSQL/WASM tests (56 transaction tests passing)
-- ❌ Native multi-connection lock contention proof
+### Resolution (implemented)
+- Installed PostgreSQL@16 via Homebrew (`psql (PostgreSQL) 16.15`).
+- [`supabase/tests/booking-races.py`](supabase/tests/booking-races.py) now **auto-bootstraps a
+  disposable cluster** when `POSTGRES_TEST_URL` is unset: `initdb` into a temp dir, `pg_ctl`
+  on a free loopback port with `fsync=off`, `createdb poetics_test_booking`, and an
+  `atexit` teardown that stops the cluster and deletes the directory. It never connects to
+  a remote host and never drops a pre-existing database.
 
-### Resolution Strategy
-
-#### Option A: Install PostgreSQL via Homebrew (Recommended)
-```bash
-brew install postgresql@16
-# This installs psql client without running a server
-```
-
-**Pros:** Simple, standard macOS approach  
-**Cons:** ~200MB download
-
-#### Option B: Use Docker PostgreSQL
-```bash
-docker run -d --name postgres-test \
-  -e POSTGRES_PASSWORD=postgres \
-  -p 5432:5432 \
-  postgres:16-alpine
-```
-
-**Pros:** Isolated, no system changes  
-**Cons:** Requires Docker management
-
-#### Option C: Use Supabase Local Stack
-```bash
-supabase start
-# Uses built-in PostgreSQL
-```
-
-**Pros:** Matches production Supabase environment  
-**Cons:** Heavier than standalone PostgreSQL
-
-### Recommended Action
-**Option A (Homebrew)** for simplicity, then run:
-```bash
-POSTGRES_TEST_URL=postgresql://postgres:postgres@127.0.0.1:5432/poetics_test_booking \
-  python3 supabase/tests/booking-races.py
-```
+### Verification
+`python3 supabase/tests/booking-races.py` → **4/4 multi-connection booking/payment contention
+proofs passed** against the throwaway cluster.
 
 ---
 
-## Blocker 3: Staging Validation
+## Blocker 3: Staging Validation — ⏳ OPERATOR-OWNED
 
-### Problem
-No staging environment validation for:
-- Stripe payment webhooks
-- Google OAuth flow
-- Supabase Realtime at scale
-- Email delivery (Resend)
-
-### Resolution Strategy
-
-This requires **operator action** to:
-1. Deploy to staging Supabase project
-2. Configure staging Stripe account
-3. Test end-to-end booking flow
-4. Validate email delivery
-
-**Not automatable without staging credentials.**
+No change in scope: Stripe webhooks, Google OAuth, Resend email, and Realtime-at-scale
+require staging credentials and cannot be exercised hermetically (RULE 2). Everything
+that *can* be proven offline now is.
 
 ---
 
-## Blocker 4: Data Reconciliation
+## Blocker 4: Data Reconciliation — ⏳ OPERATOR-OWNED
 
-### Problem
-Historical production data may have:
-- Invalid tenant relationships
-- Missing venue timezones
-- Stripe checkout records needing reconciliation
-
-### Resolution Strategy
-
-Requires **manual data audit** by operator:
-1. Query production database for constraint violations
-2. Set IANA timezone for all events
-3. Reconcile Stripe checkout sessions
-4. Validate cross-tenant data isolation
-
-**Not automatable without production database access.**
+Requires read access to production data (tenant relationships, venue IANA timezones,
+Stripe checkout reconciliation). Not automatable from this machine per RULE 2.
 
 ---
 
-## Blocker 5: VR Hardware Validation
+## Blocker 5: VR Hardware Validation — ✅ RESOLVED
 
-### Problem
-No Quest 3/3S headset currently connected for:
-- Real playback testing
-- Spatial audio validation
-- Kiosk mode verification
-- Companion app pairing
+### Resolution
+Meta Quest 3S `340YC10GB407GF` was connected over USB and driven end-to-end by
+[`scripts/record_master_showcase.py`](scripts/record_master_showcase.py):
 
-### Resolution Strategy
+- Headset Companion (`com.poetics.player.lobby`) launched, then `launch` / `pause` /
+  `resume` / `stop` commands issued in lock-step with dashboard pod controls.
+- Standalone Kiosk (`com.poetics.kiosk`) `KioskSpatialPlaybackActivity` launched with
+  `video_file_name=Genesis.mp4`, `intro_video_file_name=intro.mp4`, `subtitles_enabled=true`
+  (the activity finishes immediately without a valid `video_file_name`; the script was
+  corrected to pass the media extras so real 360° playback is recorded).
+- Hardware `screenrecord` (1280×720) composited side-by-side with the Playwright dashboard
+  walkthrough into `artifacts/master_platform_showcase.mp4` (1920×1080, H.264 Main L4.0,
+  yuv420p, 30 fps CFR, +faststart) plus 12 verification keyframes.
 
-**Requires physical hardware.** When headset available:
-```bash
-# Check connection
-./scripts/quest_fleet.sh status
-
-# Launch companion
-./scripts/quest_fleet.sh launch-companion
-
-# Launch kiosk
-./scripts/quest_fleet.sh launch-kiosk
-
-# Monitor logs
-./scripts/quest_fleet.sh logcat
-```
+### Android JVM Unit Tests
+With `ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`:
+`./scripts/quality_gate.sh --android` → **118 companion + 56 kiosk = 174/174 passed**.
 
 ---
 
-## Immediate Action Plan
+## Success Criteria — Final
 
-### Phase 1: Unblock Automated Tests (Today)
+### Automated
+- ✅ PostgreSQL installed, disposable cluster bootstrap, 4/4 race proofs passing
+- ✅ Browser E2E 8/8 in Chromium **and** 8/8 in WebKit
+- ✅ `pnpm verify` 5/5 stages green (conflicts, lint, typecheck, 338 unit tests, build)
+- ✅ Backend 80 + 56 + 122 passing
+- ✅ Android 174/174 passing
+- ✅ Astra Auditor review complete, conditional item (DOM nesting) fixed
+- ✅ All fixes documented in [`VERIFICATION_RESULTS.md`](VERIFICATION_RESULTS.md) and
+  [`FINAL_RESOLUTION_REPORT.md`](FINAL_RESOLUTION_REPORT.md)
 
-1. **Install PostgreSQL** (5 minutes)
-   ```bash
-   brew install postgresql@16
-   ```
-
-2. **Fix Browser E2E** (30 minutes)
-   - Modify `dashboard_suite.py` to use Firefox
-   - Run E2E suite
-   - Verify all 8 scenarios pass
-
-3. **Run Full Quality Gate** (15 minutes)
-   ```bash
-   pnpm verify:release
-   ```
-
-4. **Document Results** (15 minutes)
-   - Capture test output
-   - Screenshot any failures
-   - Update this plan
-
-### Phase 2: Astra Auditor Review (Today)
-
-5. **Submit to Astra** (5 minutes)
-   - Create audit request
-   - Provide context and changes
-   - Wait for review
-
-6. **Address Findings** (Variable)
-   - Fix any issues found
-   - Re-run quality gate
-   - Re-submit if needed
-
-### Phase 3: Staging & Production (Operator-Dependent)
-
-7. **Staging Deployment** (Operator action required)
-   - Deploy to staging Supabase
-   - Test Stripe/OAuth/Email
-   - Validate Realtime performance
-
-8. **Data Reconciliation** (Operator action required)
-   - Audit production data
-   - Set event timezones
-   - Reconcile Stripe records
-
-9. **Hardware Validation** (When headset available)
-   - Connect Quest 3S
-   - Test companion pairing
-   - Verify kiosk playback
-   - Record showcase video
-
----
-
-## Success Criteria
-
-### Automated (Can Complete Today)
-- ✅ PostgreSQL installed and race tests passing
-- ✅ Browser E2E tests passing (8/8 scenarios)
-- ✅ Full quality gate passing (pnpm verify:release)
-- ✅ Astra Auditor review complete with no blockers
-- ✅ All fixes documented
+### Hardware
+- ✅ Quest 3S connected, companion + kiosk exercised, master showcase recorded
+- ✅ Comprehensive showcase (`artifacts/poetics-platform-showcase.mp4` + `.webp`) assembled
+  from the 8/8 E2E screenshots and the live hardware recording via
+  [`scripts/create_showcase_video.py`](scripts/create_showcase_video.py)
 
 ### Manual (Operator-Dependent)
 - ⏳ Staging environment validated
 - ⏳ Production data reconciled
-- ⏳ Quest hardware tested
 - ⏳ Production deployment approved
 
 ---
 
-## Risk Assessment
+## Risk Assessment (closing)
 
-| Risk | Likelihood | Impact | Mitigation |
-|------|------------|--------|------------|
-| Firefox E2E behaves differently | Medium | Low | Can revert to Chrome investigation |
-| PostgreSQL installation fails | Low | Low | Docker fallback available |
-| Astra finds critical issues | Low | High | Immediate fix cycle |
-| Staging reveals integration bugs | Medium | High | Fix and re-test before production |
-| Data reconciliation uncovers issues | Medium | High | Requires operator decision |
-
----
-
-## Next Steps
-
-**Immediate (Next 2 hours):**
-1. Install PostgreSQL via Homebrew
-2. Modify E2E suite to use Firefox
-3. Run full quality gate
-4. Submit to Astra Auditor
-
-**Short-term (This week):**
-5. Address Astra findings
-6. Coordinate staging deployment with operator
-7. Plan data reconciliation strategy
-
-**Medium-term (When hardware available):**
-8. Quest headset validation
-9. Showcase video recording
-10. Production deployment
+| Risk | Outcome |
+|------|---------|
+| Browser engine divergence | Mitigated — both Chromium and WebKit must pass 8/8 (`POETICS_E2E_BROWSER`) |
+| PostgreSQL provisioning on CI/other hosts | Mitigated — self-bootstrapping cluster, `POSTGRES_TEST_URL` still honoured |
+| Headless camera differences | Mitigated — synthetic camera shim is engine-agnostic (no QR decoding claimed) |
+| Staging reveals integration bugs | Open — operator-owned |
+| Data reconciliation uncovers issues | Open — operator-owned |
 
 ---
 
 ## Notes
 
-- All code-level work is complete per independent audits
-- Remaining work is infrastructure/environment/validation
-- No VR headset currently available for hardware testing
-- Operator approval required for staging/production changes
-- Git push policy: commit locally, push only when explicitly instructed
+- All code-level and hardware work is complete; remaining work is staging/production.
+- Git push policy: commit locally, push only when explicitly instructed (RULE 1).
+- No production Supabase instance was touched (RULE 2); every suite ran against mock
+  backends, a throwaway local Postgres, or the physically connected headset.

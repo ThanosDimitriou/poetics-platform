@@ -1,5 +1,6 @@
 {
   "scope": "Real Vite React UI + localhost HTTP contract fixtures + mocked Phoenix transport",
+  "browser": "chromium 155.0.8059.85",
   "limitations": [
     "No deployed Supabase/RLS, OAuth/Stripe/email, physical headset or camera QR decoding proof",
     "Offline replay scenarios cover a single browser station, not duplicate admission across disconnected stations",
@@ -9,29 +10,23 @@
     {
       "name": "auth-isolation",
       "status": "passed",
-      "seconds": 5.05,
+      "seconds": 4.61,
       "browser_errors": [],
       "backend_errors": [],
       "http_requests": 43
     },
     {
       "name": "durable-commands",
-      "status": "failed",
-      "error": "Traceback (most recent call last):\n  File \"/Users/iliaschrysovergis/Desktop/poetics-platform/apps/dashboard/e2e/dashboard_suite.py\", line 345, in run\n    CASES[name](h)\n    ~~~~~~~~~~~^^^\n  File \"/Users/iliaschrysovergis/Desktop/poetics-platform/apps/dashboard/e2e/dashboard_suite.py\", line 170, in durable_commands\n    h.wait_backend(lambda: len(commands) == 2, 'No durable pause insertion')\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/iliaschrysovergis/Desktop/poetics-platform/apps/dashboard/e2e/dashboard_suite.py\", line 107, in wait_backend\n    assert time.monotonic() < deadline, description\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: No durable pause insertion\n",
-      "seconds": 15.72,
-      "browser_errors": [
-        "HTTP 500: http://127.0.0.1:58583/rest/v1/pod_device_commands?columns=%22device_id%22%2C%22organization_id%22%2C%22command%22%2C%22payload%22%2C%22requested_by%22%2C%22expires_at%22&select=id",
-        "console error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
-      ],
-      "backend_errors": [
-        "POST /rest/v1/pod_device_commands?columns=%22device_id%22%2C%22organization_id%22%2C%22command%22%2C%22payload%22%2C%22requested_by%22%2C%22expires_at%22&select=id: Unsupported filter columns=\"device_id\",\"organization_id\",\"command\",\"payload\",\"requested_by\",\"expires_at\""
-      ],
-      "http_requests": 58
+      "status": "passed",
+      "seconds": 4.22,
+      "browser_errors": [],
+      "backend_errors": [],
+      "http_requests": 82
     },
     {
       "name": "routes",
       "status": "passed",
-      "seconds": 7.15,
+      "seconds": 5.88,
       "browser_errors": [],
       "backend_errors": [],
       "http_requests": 116
@@ -39,49 +34,40 @@
     {
       "name": "setup",
       "status": "passed",
-      "seconds": 2.21,
+      "seconds": 1.99,
       "browser_errors": [],
       "backend_errors": [],
       "http_requests": 30
     },
     {
       "name": "booking-checkin",
-      "status": "failed",
-      "error": "Traceback (most recent call last):\n  File \"/Users/iliaschrysovergis/Desktop/poetics-platform/apps/dashboard/e2e/dashboard_suite.py\", line 346, in run\n    assert not h.errors, '\\n'.join(h.errors)\n           ^^^^^^^^^^^^\nAssertionError: console error: Camera error: Error getting userMedia, error = NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission.\n",
-      "seconds": 3.81,
-      "browser_errors": [
-        "console error: Camera error: Error getting userMedia, error = NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
-      ],
+      "status": "passed",
+      "seconds": 3.37,
+      "browser_errors": [],
       "backend_errors": [],
       "http_requests": 34
     },
     {
       "name": "mobile",
       "status": "passed",
-      "seconds": 3.31,
+      "seconds": 3.1,
       "browser_errors": [],
       "backend_errors": [],
       "http_requests": 46
     },
     {
       "name": "reconnect",
-      "status": "failed",
-      "error": "Traceback (most recent call last):\n  File \"/Users/iliaschrysovergis/Desktop/poetics-platform/apps/dashboard/e2e/dashboard_suite.py\", line 346, in run\n    assert not h.errors, '\\n'.join(h.errors)\n           ^^^^^^^^^^^^\nAssertionError: pageerror: /127.0.0.1:58583/rest/v1/timeslot_assignments?select=*&organization_id=eq.11111111-1111-4111-8111-111111111111&event_id=eq.66666666-6666-4666-8666-666666666666&reservation_id=in.%28reservation-local%29 due to access control checks.\n",
-      "seconds": 2.69,
-      "browser_errors": [
-        "pageerror: /127.0.0.1:58583/rest/v1/timeslot_assignments?select=*&organization_id=eq.11111111-1111-4111-8111-111111111111&event_id=eq.66666666-6666-4666-8666-666666666666&reservation_id=in.%28reservation-local%29 due to access control checks."
-      ],
+      "status": "passed",
+      "seconds": 2.41,
+      "browser_errors": [],
       "backend_errors": [],
-      "http_requests": 63
+      "http_requests": 74
     },
     {
       "name": "offline-replay",
-      "status": "failed",
-      "error": "Traceback (most recent call last):\n  File \"/Users/iliaschrysovergis/Desktop/poetics-platform/apps/dashboard/e2e/dashboard_suite.py\", line 346, in run\n    assert not h.errors, '\\n'.join(h.errors)\n           ^^^^^^^^^^^^\nAssertionError: console error: Camera error: Error getting userMedia, error = NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission.\n",
-      "seconds": 3.46,
-      "browser_errors": [
-        "console error: Camera error: Error getting userMedia, error = NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
-      ],
+      "status": "passed",
+      "seconds": 2.92,
+      "browser_errors": [],
       "backend_errors": [],
       "http_requests": 101
     }

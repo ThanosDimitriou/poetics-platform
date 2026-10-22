@@ -57,6 +57,19 @@ class MockBackendContractTests(unittest.TestCase):
             self.request('/rest/v1/pods?name=unsupported.Alpha')
         self.assertEqual(self.mock.backend.tables['pods'][0]['organization_id'], ORG_A)
 
+    def test_postgrest_columns_query_param_accepted(self):
+        path = '/rest/v1/pod_device_commands?columns=%22device_id%22,%22organization_id%22,%22command%22&select=id'
+        payload = [dict(device_id=self.mock.backend.tables['pod_devices'][0]['id'],
+            organization_id=ORG_A, command='play')]
+        req = Request(self.mock.origin + path, method='POST', data=json.dumps(payload).encode(),
+            headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self.token})
+        with urlopen(req, timeout=3) as response:
+            self.assertEqual(response.status, 201)
+            rows = json.load(response)
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]['id'])
+        self.assertEqual(self.mock.backend.errors, [])
+
     def test_booking_and_idempotent_checkin_use_persisted_result(self):
         booking = self.request('/functions/v1/book-slot', 'POST', dict(token=TOKEN,
             experience_id=EXP_A, timeslot='10:00-10:20', guest_name='Fixture Guest',

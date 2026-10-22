@@ -111,7 +111,7 @@ class Backend:
 
     def matches(self, row, query):
         for key, values in query.items():
-            if key in ('select', 'order', 'limit', 'offset', 'on_conflict'):
+            if key in ('select', 'order', 'limit', 'offset', 'on_conflict', 'columns'):
                 continue
             for value in values:
                 actual = row
