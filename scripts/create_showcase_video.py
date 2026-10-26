@@ -38,8 +38,14 @@ WIDTH, HEIGHT, FPS = 1920, 1080, 30
 DURATION_PER_SLIDE = 3  # seconds per screenshot
 EXPECTED_SCENARIOS = 8
 
-# Showcase sequence: one group per E2E scenario, in suite execution order.
+# Showcase sequence: Tracks 1-3 + Audit summary slides followed by all 8 E2E scenarios.
 SHOWCASE_SEQUENCE = [
+    ("tracks-1-2-3", [
+        "track1-vr-unified-headset.png",
+        "track2-rollout-reconciliation-audit.png",
+        "track3-gitlab-ci-fleet-benchmark.png",
+        "track4-multi-model-audit-signoff.png",
+    ]),
     ("auth-isolation", ["auth-alpha.png", "auth-isolation.png"]),
     ("durable-commands", ["durable-commands.png"]),
     ("routes", ["routes.png", "route-floor-map.png", "route-devices.png", "route-timeslots.png", "route-reports.png"]),
@@ -61,7 +67,7 @@ SEGMENT_CODEC = [
     "-r", str(FPS),
     "-video_track_timescale", str(FPS * 1000),
     "-c:v", "libx264", "-preset", "fast", "-profile:v", "main", "-level", "4.0",
-    "-crf", "20", "-pix_fmt", "yuv420p", "-an",
+    "-crf", "24", "-pix_fmt", "yuv420p", "-an",
 ]
 
 
@@ -216,8 +222,8 @@ def encode_final(timeline):
         FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
         "-vf", f"fps={FPS},format=yuv420p",
         "-r", str(FPS), "-video_track_timescale", str(FPS * 1000),
-        "-c:v", "libx264", "-preset", "medium", "-profile:v", "main", "-level", "4.0",
-        "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an",
+        "-c:v", "libx264", "-preset", "slow", "-profile:v", "main", "-level", "4.0",
+        "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an",
         str(OUTPUT_VIDEO),
     ]
     return run(cmd, "FFmpeg concatenation")

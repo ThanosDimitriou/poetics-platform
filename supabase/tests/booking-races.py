@@ -51,18 +51,22 @@ def boot_temporary_cluster():
         raise SystemExit("Native SQL race proof unavailable: missing " + ", ".join(missing)
                          + " (set POSTGRES_TEST_URL or install PostgreSQL 16)")
     tmp = tempfile.mkdtemp(prefix="poetics_pg_race_")
+    # Unix sockets are capped at ~104 bytes on macOS/BSD, so the socket directory
+    # must live under short /tmp even when TMPDIR is a long per-user path.
+    socket_dir = tempfile.mkdtemp(prefix="pg_sock_", dir="/tmp" if os.path.isdir("/tmp") else None)
     data = os.path.join(tmp, "data")
     port = free_port()
 
     def teardown():
         subprocess.run([tools["pg_ctl"], "-D", data, "-m", "fast", "stop"], capture_output=True, timeout=30)
         shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(socket_dir, ignore_errors=True)
     atexit.register(teardown)
 
     subprocess.run([tools["initdb"], "-D", data, "-U", "postgres", "-A", "trust", "--no-sync"],
                    check=True, capture_output=True, text=True, timeout=120)
     subprocess.run([tools["pg_ctl"], "-D", data, "-w", "-t", "60", "-l", os.path.join(tmp, "postgres.log"),
-                    "-o", f"-p {port} -k {tmp} -h 127.0.0.1 -c fsync=off", "start"],
+                    "-o", f"-p {port} -k {socket_dir} -h 127.0.0.1 -c fsync=off", "start"],
                    check=True, capture_output=True, text=True, timeout=90)
     for _ in range(60):
         ready = subprocess.run([tools["psql"], "-h", "127.0.0.1", "-p", str(port), "-U", "postgres", "-d", "postgres",

@@ -1,0 +1,219 @@
+{
+  "tool": "production_rollout_audit",
+  "schema_version": 1,
+  "generated_at": "2026-10-26T00:05:47.737Z",
+  "duration_ms": 807,
+  "mode": "hermetic",
+  "status": "pass",
+  "root": ".",
+  "node": "v26.10.0",
+  "inventory": {
+    "migrations_expected": 29,
+    "edge_functions_required": 20,
+    "reconciliation_checks_required": [
+      "cross_tenant_fk_anomalies",
+      "missing_venue_timezones",
+      "inflight_payment_intents"
+    ]
+  },
+  "live": null,
+  "summary": {
+    "total": 5,
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0
+  },
+  "checks": [
+    {
+      "id": "migrations_inventory",
+      "title": "SQL migrations present, lexically ordered, conflict-free",
+      "status": "pass",
+      "details": {
+        "directory": "supabase/migrations",
+        "count": 29,
+        "expected_count": 29,
+        "production_data_imports": [
+          "20260618165348_import_poetics_org_data.sql",
+          "20260618170310_add_beyond_expo_event_pods.sql",
+          "20260618171820_restore_day2_beyond_expo.sql"
+        ],
+        "conflict_markers": [],
+        "files": [
+          "000001_core_schema.sql",
+          "000002_rls_policies.sql",
+          "000003_device_tables.sql",
+          "000004_realtime_private_channel.sql",
+          "000005_storage.sql",
+          "000006_cron_sweeps.sql",
+          "000007_dashboard_owned_ops.sql",
+          "000008_dashboard_parity_tables.sql",
+          "000009_pod_device_command_timestamps.sql",
+          "000010_pod_device_command_requested_by_text.sql",
+          "000011_timeslot_labels_text.sql",
+          "000012_platform_owner_virtual_org_access.sql",
+          "000013_email_infra_resend.sql",
+          "000014_cron_vault.sql",
+          "000015_vault_rpc.sql",
+          "000016_fix_vault_rpc.sql",
+          "20260618165348_import_poetics_org_data.sql",
+          "20260618170310_add_beyond_expo_event_pods.sql",
+          "20260618171820_restore_day2_beyond_expo.sql",
+          "20260618190000_create_avatars_bucket_policies.sql",
+          "20260619070000_fix_pending_invitations_unique_index.sql",
+          "20260620100000_enforce_lowercase_pending_invitations_email.sql",
+          "20261013041627_atomic_booking_allocation.sql",
+          "20261013043626_enforce_tenant_schema_boundaries.sql",
+          "20261013044439_enforce_role_and_realtime_authority.sql",
+          "20261013044529_secure_device_pairing.sql",
+          "20261013044622_atomic_dashboard_scheduling.sql",
+          "20261013045458_configured_vault_cron_wrappers.sql",
+          "20261013054622_restore_settings_writes_and_operational_publication.sql"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "id": "edge_functions_inventory",
+      "title": "Required Supabase Edge Functions exist with index.ts entry points",
+      "status": "pass",
+      "details": {
+        "directory": "supabase/functions",
+        "required_count": 20,
+        "present": [
+          "pair-device",
+          "device-heartbeat",
+          "device-ack-command",
+          "device-presence-sweep",
+          "mint-file-url",
+          "claim-invitation",
+          "submit-access-request",
+          "accept-invite",
+          "approve-access-request",
+          "reject-access-request",
+          "platform-delete-org",
+          "get-availability",
+          "book-slot",
+          "create-checkout-session",
+          "verify-checkout-session",
+          "checkin-booking",
+          "handle-email-unsubscribe",
+          "send-transactional-email",
+          "send-booking-confirmation",
+          "stripe-webhook"
+        ],
+        "additional": [
+          "handle-email-suppression",
+          "process-email-queue"
+        ]
+      },
+      "failures": []
+    },
+    {
+      "id": "config_verify_jwt",
+      "title": "config.toml verify_jwt policy for device-token, webhook and cron functions",
+      "status": "pass",
+      "details": {
+        "file": "supabase/config.toml",
+        "expected": {
+          "pair-device": false,
+          "device-heartbeat": false,
+          "device-ack-command": false,
+          "stripe-webhook": false,
+          "device-presence-sweep": true
+        },
+        "observed": {
+          "pair-device": false,
+          "device-heartbeat": false,
+          "device-ack-command": false,
+          "stripe-webhook": false,
+          "device-presence-sweep": true
+        }
+      },
+      "failures": []
+    },
+    {
+      "id": "reconciliation_sql_static",
+      "title": "Reconciliation SQL defines all gates as single read-only SELECT statements",
+      "status": "pass",
+      "details": {
+        "file": "supabase/tests/reconciliation-audit.sql",
+        "checks": [
+          {
+            "name": "cross_tenant_fk_anomalies",
+            "requires": [
+              "public.pods",
+              "public.pod_devices",
+              "public.pod_device_commands",
+              "public.timeslot_events",
+              "public.event_experiences",
+              "public.event_pods",
+              "public.customer_bookings",
+              "public.timeslot_reservations",
+              "public.setup_requests"
+            ]
+          },
+          {
+            "name": "missing_venue_timezones",
+            "requires": [
+              "public.timeslot_events.time_zone"
+            ]
+          },
+          {
+            "name": "inflight_payment_intents",
+            "requires": [
+              "public.booking_payment_intents"
+            ]
+          }
+        ]
+      },
+      "failures": []
+    },
+    {
+      "id": "reconciliation_sql_execution",
+      "title": "Reconciliation SQL executed against clean seed and rolled-back dirty fixture",
+      "status": "pass",
+      "details": {
+        "engine": "pglite",
+        "version": "PostgreSQL 18.6 (PGlite 0.5.9) on wasm32-unknown-emscripten, compiled by emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 3.1.74 (1092ec30a3fb1d46b1782ff1b4db5094d3d06ae5), 32-bit",
+        "migrations_applied": 26,
+        "production_data_imports_skipped": [
+          "20260618165348_import_poetics_org_data.sql",
+          "20260618170310_add_beyond_expo_event_pods.sql",
+          "20260618171820_restore_day2_beyond_expo.sql"
+        ],
+        "clean_counts": {
+          "cross_tenant_fk_anomalies": 0,
+          "missing_venue_timezones": 0,
+          "inflight_payment_intents": 0
+        },
+        "dirty_counts": {
+          "cross_tenant_fk_anomalies": 4,
+          "missing_venue_timezones": 2,
+          "inflight_payment_intents": 2
+        },
+        "dirty_reasons": {
+          "cross_tenant_fk_anomalies": [
+            "child_organization_null",
+            "child_organization_null",
+            "parent_missing",
+            "parent_organization_mismatch"
+          ],
+          "missing_venue_timezones": [
+            "time_zone_null",
+            "time_zone_unknown"
+          ],
+          "inflight_payment_intents": [
+            "pending_inflight",
+            "pending_past_expiry"
+          ]
+        },
+        "after_rollback_counts": {
+          "cross_tenant_fk_anomalies": 0,
+          "missing_venue_timezones": 0,
+          "inflight_payment_intents": 0
+        }
+      },
+      "failures": []
+    }
+  ]
+}

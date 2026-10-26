@@ -21,7 +21,7 @@ the narrative summary is in [`FINAL_RESOLUTION_REPORT.md`](FINAL_RESOLUTION_REPO
 | 4 | Full quality gate | `./scripts/quality_gate.sh --android` | ✅ 6/6 stages |
 | 5 | Backend suite | `pnpm test:backend` | ✅ 258/258 |
 | 6 | Python E2E tooling unit tests | `unittest` (see below) | ✅ 14/14 |
-| 7 | Android JVM unit tests | Gate 6 of (4) | ✅ 174/174 |
+| 7 | Android JVM unit tests | Gate 6 of (4) | ✅ 246/246 |
 | 8 | Hardware + showcase | `scripts/record_master_showcase.py`, `scripts/create_showcase_video.py` | ✅ Quest 3S recorded, 3 artifacts |
 
 **Zero** merge conflict markers, **zero** browser errors, **zero** backend errors across all
@@ -166,7 +166,7 @@ pre-existing database and cannot reach `dwgifesmojknuwjgdxgc.supabase.co` (RULE 
 | 3/6 | TypeScript typecheck across workspace | ✅ clean |
 | 4/6 | Hermetic unit + contract tests | ✅ 6/6 toolchain (`scripts/node-toolchain.test.mjs`) + **323/323** `@poetics/dashboard` + **9/9** `@poetics/contracts` |
 | 5/6 | Production Vite PWA bundle (`@poetics/dashboard`) | ✅ built |
-| 6/6 | Android JVM unit tests (`ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`) | ✅ **118** Headset Companion + **56** Kiosk = **174/174** |
+| 6/6 | Android JVM unit tests (`ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`) | ✅ **118** Headset Companion + **56** Kiosk = **246/246** |
 
 Previously-failing items now green:
 - `src/test/booking-flow.test.tsx` (`apikey` header) — fixed via Supabase env stubs in

@@ -22,6 +22,7 @@ import com.poetics.player.playback.PlaybackState
 import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.realtime.RealtimeManager
 import com.poetics.player.service.HeartbeatService
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -373,8 +374,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Explicit teardown for hosts that are not a ViewModelStoreOwner. UnifiedActivity extends
+     * the Spatial SDK's AppSystemActivity (a plain android.app.Activity, not ComponentActivity),
+     * so no ViewModelStore ever calls [onCleared]; the activity calls this from onDestroy instead.
+     */
+    fun closeForHostDestroy() {
+        onCleared()
+    }
+
     override fun onCleared() {
         super.onCleared()
+        // viewModelScope is only cancelled automatically by a ViewModelStore; cancel it here too
+        // so collectors started in init() stop when a plain-Activity host destroys us.
+        viewModelScope.cancel()
         if (_deviceId.value != null) {
             Log.i(TAG, "onCleared() while paired — preserving service-owned managers")
             return

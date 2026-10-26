@@ -24,6 +24,10 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+class TenantForbidden(Exception):
+    """Raised when a write targets an organization outside the session's memberships (HTTP 403)."""
+
+
 class Backend:
     def __init__(self):
         self.lock = threading.RLock()
@@ -31,7 +35,7 @@ class Backend:
 
     def reset(self, role='super_admin', memberships=(ORG_A, ORG_B)):
         with self.lock:
-            self.errors, self.requests, self.broadcasts = [], [], []
+            self.errors, self.requests, self.broadcasts, self.rejections = [], [], [], []
             self.role, self.memberships, self.tokens = role, memberships, set()
             stamp = now()
             self.tables = {name: [] for name in (
@@ -200,13 +204,16 @@ class Backend:
             elif method == 'PATCH':
                 assert selected, f'Update matched no fixture rows: {target}'
                 for row in selected:
-                    assert body.get('organization_id', row.get('organization_id')) == row.get('organization_id')
+                    if body.get('organization_id', row.get('organization_id')) != row.get('organization_id'):
+                        raise TenantForbidden(f'{table}: cannot move row to another organization')
                     row.update(body)
                 result = copy.deepcopy(selected)
             elif method == 'POST':
                 result = body if isinstance(body, list) else [body]
                 for row in result:
-                    assert row.get('organization_id') in self.memberships
+                    if row.get('organization_id') not in self.memberships:
+                        raise TenantForbidden(f'{table}: organization_id {row.get("organization_id")} is outside the session scope')
+                for row in result:
                     row.setdefault('id', str(uuid.uuid4()))
                     row.setdefault('created_at', now())
                     rows.append(copy.deepcopy(row))
@@ -246,6 +253,10 @@ class MockServer:
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or 'null')
                     status, data = backend.dispatch(self.command, self.path, self.headers, body)
+                except TenantForbidden as exc:
+                    # Deliberate RLS-style denial: observable via backend.rejections, not an internal error.
+                    backend.rejections.append(f'{self.command} {self.path}: {exc}')
+                    status, data = 403, {'code': '42501', 'message': str(exc)}
                 except Exception as exc:
                     backend.errors.append(f'{self.command} {self.path}: {exc}')
                     status, data = 500, {'error': str(exc)}

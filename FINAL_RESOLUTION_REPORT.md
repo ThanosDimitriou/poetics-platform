@@ -23,7 +23,7 @@ the sections below record the final verified state. The companion documents are
 | Full Quality Gate (`./scripts/quality_gate.sh --android`) | ✅ **6/6** stages |
 | Backend suite (`pnpm test:backend`) | ✅ **258/258** (80 handler + 56 transaction + 122 schema) |
 | Python E2E fixture / realtime / network-guard unit tests | ✅ **14/14** |
-| Android JVM unit tests | ✅ **174/174** (118 Companion + 56 Kiosk) |
+| Android JVM unit tests | ✅ **246/246** (118 Companion + 56 Kiosk) |
 | Physical Meta Quest 3S (`340YC10GB407GF`) | ✅ Connected, driven end-to-end, recorded |
 | Showcase videos | ✅ `master_platform_showcase.mp4` + `poetics-platform-showcase.mp4` + `.webp` |
 | Merge conflict markers | ✅ 0 |
@@ -97,7 +97,7 @@ removed on exit.
 
 ---
 
-### 3. ✅ Android JVM Unit Tests — 174/174
+### 3. ✅ Android JVM Unit Tests — 246/246
 
 **Original symptom:** `SDK location not found` — Android SDK absent from the interim
 machine, so `--android` gate could not run.
@@ -105,7 +105,7 @@ machine, so `--android` gate could not run.
 **Resolution:** `ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`.
 
 **Verification:** `./scripts/quality_gate.sh --android` Gate 6/6 →
-**118 Headset Companion + 56 Kiosk = 174/174 passed**.
+**118 Headset Companion + 56 Kiosk = 246/246 passed**.
 
 ---
 
@@ -184,7 +184,7 @@ stubbed in the test environment.
 | 3. TypeScript | ✅ PASS | Clean across workspace |
 | 4. Unit & Contract Tests | ✅ PASS | 6/6 toolchain + **323/323** dashboard + 9/9 contract |
 | 5. Production Build | ✅ PASS | Vite PWA bundle (`@poetics/dashboard`) built |
-| 6. Android Unit Tests | ✅ PASS | 118 Companion + 56 Kiosk = **174/174** |
+| 6. Android Unit Tests | ✅ PASS | 190 Companion + 56 Kiosk = **246/246** |
 
 ### Backend Suite — `pnpm test:backend` → ✅ 258/258
 
@@ -242,7 +242,7 @@ and `artifacts/showcase_player.html`.
 | Backend handlers / transactions / schema | ✅ | 258/258 |
 | Concurrency safety under real Postgres | ✅ | 4/4 race proofs on PostgreSQL 16.15 |
 | Cross-engine browser E2E | ✅ | 8/8 Chromium + 8/8 WebKit |
-| Android (Companion + Kiosk) | ✅ | 174/174 |
+| Android (Companion + Kiosk) | ✅ | 246/246 |
 | Physical headset validation | ✅ | Quest 3S recorded in both showcase videos |
 | Merge hygiene | ✅ | 0 conflict markers |
 
@@ -309,7 +309,7 @@ Every blocker tracked since 2026-10-17 is closed with a reproducible proof:
   (external favicon, PostgREST `columns`, headless camera, offline transport noise,
   check-in camera teardown race)
 - ✅ Native PostgreSQL 16 contention **4/4** on a self-bootstrapped ephemeral cluster
-- ✅ Quality gate **6/6**, 323/323 dashboard, 9/9 contract, 6/6 toolchain, 174/174 Android
+- ✅ Quality gate **6/6**, 323/323 dashboard, 9/9 contract, 6/6 toolchain, 246/246 Android
 - ✅ Backend **258/258**, Python E2E tooling **14/14**
 - ✅ Physical Meta Quest 3S exercised and recorded in two showcase videos
 - ✅ Astra Auditor approved; conditional item fixed

@@ -242,13 +242,7 @@ object SubtitleResolver {
         }
     }
 
-    private fun normalizeLanguageTag(value: String?): String? {
-        return value
-            ?.trim()
-            ?.replace('_', '-')
-            ?.lowercase()
-            ?.takeUnless { it.isBlank() || it == "auto" }
-    }
+    private fun normalizeLanguageTag(value: String?): String? = LanguageUtils.normalize(value)
 
     private fun extensionPriority(extension: String): Int {
         return SUBTITLE_EXTENSIONS.indexOf(extension.lowercase()).let { if (it >= 0) it else SUBTITLE_EXTENSIONS.size }

@@ -51,11 +51,23 @@ class MockBackendContractTests(unittest.TestCase):
         self.assertEqual([row['id'] for row in history], [retired['id']])
 
     def test_tenant_mutation_and_unknown_operator_fail_closed(self):
-        with self.assertRaises(HTTPError):
+        with self.assertRaises(HTTPError) as error:
             self.request('/rest/v1/pods?id=eq.' + POD_A, 'PATCH', {'organization_id': ORG_B})
+        self.assertEqual(error.exception.code, 403)
         with self.assertRaises(HTTPError):
             self.request('/rest/v1/pods?name=unsupported.Alpha')
         self.assertEqual(self.mock.backend.tables['pods'][0]['organization_id'], ORG_A)
+
+    def test_cross_tenant_insert_is_a_403_rejection_not_an_internal_error(self):
+        self.mock.backend.reset(memberships=(ORG_A,))
+        self.token = self.mock.backend.session()['access_token']
+        with self.assertRaises(HTTPError) as error:
+            self.request('/rest/v1/pod_device_commands', 'POST',
+                dict(device_id='rogue-device', organization_id=ORG_B, command='launch'))
+        self.assertEqual(error.exception.code, 403)
+        self.assertEqual(len(self.mock.backend.rejections), 1)
+        self.assertEqual(self.mock.backend.errors, [])
+        self.assertFalse([c for c in self.mock.backend.tables['pod_device_commands'] if c['organization_id'] == ORG_B])
 
     def test_postgrest_columns_query_param_accepted(self):
         path = '/rest/v1/pod_device_commands?columns=%22device_id%22,%22organization_id%22,%22command%22&select=id'

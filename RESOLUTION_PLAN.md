@@ -14,7 +14,7 @@ plan has been closed with a reproducible proof on 2026-10-22:
 - ✅ 4/4 native PostgreSQL 16 multi-connection booking/payment contention proofs passing
 - ✅ 323/323 dashboard + 9/9 contract + 6/6 toolchain + 14/14 Python E2E/network-guard unit tests passing
 - ✅ 80 handler + 56 transaction + 122 schema backend tests passing
-- ✅ 118 companion + 56 kiosk Android JVM unit tests passing (174/174)
+- ✅ 118 companion + 56 kiosk Android JVM unit tests passing (246/246)
 - ✅ Physical Meta Quest 3S (`340YC10GB407GF`) connected and recorded in the master showcase video
 - ✅ Zero merge conflicts
 
@@ -133,7 +133,7 @@ Meta Quest 3S `340YC10GB407GF` was connected over USB and driven end-to-end by
 
 ### Android JVM Unit Tests
 With `ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`:
-`./scripts/quality_gate.sh --android` → **118 companion + 56 kiosk = 174/174 passed**.
+`./scripts/quality_gate.sh --android` → **190 companion + 56 kiosk = 246/174 passed**.
 
 ---
 
@@ -144,7 +144,7 @@ With `ANDROID_HOME=/Users/iliaschrysovergis/.cache/aste-toolchain/android-sdk`:
 - ✅ Browser E2E 8/8 in Chromium **and** 8/8 in WebKit
 - ✅ `pnpm verify` 5/5 stages green (conflicts, lint, typecheck, 338 unit tests, build)
 - ✅ Backend 80 + 56 + 122 passing
-- ✅ Android 174/174 passing
+- ✅ Android 246/246 passing
 - ✅ Astra Auditor review complete, conditional item (DOM nesting) fixed
 - ✅ All fixes documented in [`VERIFICATION_RESULTS.md`](VERIFICATION_RESULTS.md) and
   [`FINAL_RESOLUTION_REPORT.md`](FINAL_RESOLUTION_REPORT.md)

@@ -206,9 +206,17 @@ class HeartbeatService : Service() {
             heartbeatServiceRef?.pushIdleLobbyStatus()
         }
 
+        /**
+         * Fully qualified class name of the activity that currently hosts the headset UI.
+         * MainActivity by default; UnifiedActivity registers itself while it is alive so
+         * wake/unpair front-bringing does not resurrect the legacy multi-activity flow.
+         */
+        @Volatile
+        var frontActivityClassName: String = "com.poetics.player.ui.MainActivity"
+
         fun bringMainActivityToFront(context: Context) {
             val intent = Intent().apply {
-                setClassName(context, "com.poetics.player.ui.MainActivity")
+                setClassName(context, frontActivityClassName)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or

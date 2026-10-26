@@ -1,5 +1,6 @@
 package com.poetics.player.network.models
 
+import com.poetics.player.playback.LanguageUtils
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -111,13 +112,7 @@ data class SubtitlePreferences(
     val enabled: Boolean = false,
     val language: String? = null,
 ) {
-    fun normalizedLanguage(): String? {
-        return language
-            ?.trim()
-            ?.replace('_', '-')
-            ?.lowercase()
-            ?.takeUnless { it.isBlank() || it == "auto" }
-    }
+    fun normalizedLanguage(): String? = LanguageUtils.normalize(language)
 }
 
 // ═══════════════════════════════════════════════════════════

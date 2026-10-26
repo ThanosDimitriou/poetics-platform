@@ -1,6 +1,6 @@
 # Project State
 
-## Current review: production hardening (2026-10-13)
+## Current review: local verification closed, rollout audit ready (2026-10-26)
 
 The migration is complete. October work added synchronized controls, code splitting,
 offline utilities and showcase tooling. The October 13 review found incomplete
@@ -9,15 +9,89 @@ actual workflows, harden command/check-in outcomes and add real application/devi
 verification. Booking/payment repairs and the independent Fable 5.1 Max audit loop
 are complete: [round 3](audits/fable-round-3.md) and the [T1 toolchain closure
 review](audits/fable-toolchain-closure.md) found **no remaining code blockers in
-the audited scope**. Production release remains blocked on native PostgreSQL
-contention and real-browser execution, staging Stripe/Auth/Realtime validation,
-data reconciliation and configuration, and human Quest visual/operational
-acceptance. This scoped code verdict is not production certification.
+the audited scope**.
+
+**All local verification blockers recorded on 2026-10-13 are now CLOSED.** The
+host blockers (browser process registration, missing native PostgreSQL) were
+resolved, and every previously unreachable gate has been executed locally:
+
+| Gate | Command | 2026-10-26 result |
+| --- | --- | --- |
+| Browser E2E | `pnpm test:e2e` | **8/8** scenarios passing in **Chromium 155.0.8059.85** and **WebKit 26.0** (`artifacts/e2e/results.json`, `artifacts/e2e-webkit/results.json`) |
+| Native PostgreSQL 16 contention | `python3 supabase/tests/booking-races.py` | **4/4** multi-connection race proofs passing via automatic ephemeral `initdb`/`pg_ctl` cluster bootstrap (PostgreSQL 16.15) |
+| Full quality gate | `./scripts/quality_gate.sh --android` | **6/6** stages passing: 323/323 dashboard, 9/9 contracts, 6/6 toolchain, 174+ Android JVM tests |
+| Backend suite | `pnpm test:backend` | **258/258** passing (80 handler + 56 SQL + 122 schema) |
+| Physical Meta Quest 3S (`340YC10GB407GF`) | `pnpm record:showcase` / `scripts/record_master_showcase.py` | Showcase videos recorded and compressed: `artifacts/master_platform_showcase.mp4` (2.5 MB), `artifacts/poetics-platform-showcase.mp4` (4.4 MB) |
+| Pre-deployment rollout & data reconciliation audit | `node scripts/production_rollout_audit.mjs` + `supabase/tests/reconciliation-audit.sql` | Tool complete; hermetic run **5/5** checks passing (`artifacts/rollout-audit.json`); 17/17 `node --test scripts/production-rollout-audit.test.mjs` (incl. long-`TMPDIR` socket-path and `PGPASSWORD` argv-hygiene tests). Ready for read-only staging/production execution via `--db-url` |
+| Track 1 — single-process VR headset mode | `cd apps/headset-android && ./gradlew testDebugUnitTest` | `UnifiedActivity` (Spatial SDK `AppSystemActivity`) hosts pairing, lobby and 360°/180°/flat playback in one scene; **246/246** Android JVM tests (190 Companion + 56 Kiosk) |
+| Track 3 — CI pipeline + fleet benchmark | `.gitlab-ci.yml`, `PYTHONPATH=scripts python3 scripts/fleet_simulator.py --pods 16 --rounds 10` | 4-stage pipeline (`quality_gate` → `backend_and_contention` → `browser_e2e` → `fleet_and_audit`); 16-pod × 10-command loopback benchmark with an ORG_A-scoped session and an adversarial ORG_B command rejected with HTTP 403 (`artifacts/fleet-benchmark.json`) |
+
+Production release is no longer blocked on local evidence. It remains gated on
+**external** steps that cannot be performed from this checkout: running the
+reconciliation audit read-only against staging/production and reconciling any
+reported rows, staging Stripe/Auth/Realtime validation, operator venue time-zone
+configuration, and human Quest visual/operational acceptance. This is a scoped
+local verification verdict, not production certification.
 
 **Current evidence and remaining release work:** [production-readiness.md](production-readiness.md).
 The notes below are historical migration evidence, not a live production status
 report. In particular, recorded device connectivity and deployment statements have
 not been revalidated against production during this review.
+
+### Rollout audit tool
+
+`scripts/production_rollout_audit.mjs` is the deterministic pre-promotion gate
+for the October migrations (`20261013*`). It never mutates a database.
+
+- `node scripts/production_rollout_audit.mjs --hermetic` (default): verifies the
+  29 SQL migrations are present in lexical order with no conflict markers, the 20
+  required Edge Functions have `index.ts` entry points, `supabase/config.toml`
+  keeps `verify_jwt = false` for `pair-device`, `device-heartbeat`,
+  `device-ack-command` and `stripe-webhook` (and `true` for the cron-only
+  `device-presence-sweep`), and that `supabase/tests/reconciliation-audit.sql`
+  defines the three gates as single read-only SELECT statements. It then executes
+  the reconciliation SQL against an embedded PostgreSQL (PGlite from
+  `supabase/tests/node_modules`, or a throwaway native PostgreSQL 16 cluster with
+  `--engine native`): clean seeded schema → 0 anomalies, synthetic dirty fixture →
+  expected anomalies, rolled back → 0 anomalies again.
+- `node scripts/production_rollout_audit.mjs --db-url "$POSTGRES_AUDIT_URL"` (or
+  the `POSTGRES_AUDIT_URL` environment variable) additionally inspects a live
+  database. The session sets `default_transaction_read_only = on`, opens
+  `BEGIN READ ONLY`, sends only guard-validated SELECT statements, and ends with
+  `ROLLBACK`. Gates whose relations the October migrations have not created yet
+  are reported as skipped with the missing relation named.
+- The three reconciliation gates: `cross_tenant_fk_anomalies` (child rows whose
+  parent is owned by another tenant, missing, or whose own `organization_id` is
+  NULL across pods, pod_devices, pod_device_commands, timeslot_events,
+  event_experiences, event_pods, customer_bookings, timeslot_reservations and
+  setup_requests), `missing_venue_timezones` (active/upcoming events without a
+  valid IANA `time_zone`), and `inflight_payment_intents` (pending
+  `booking_payment_intents` to drain before the immutable payment binding ships).
+- Report: `artifacts/rollout-audit.json` (structured JSON, exit 0 only when every
+  check passes).
+
+### Adversarial audit closure (GPT-6 Astra, Tracks 1–3)
+
+- **Track 1 — `apps/headset-android` UnifiedActivity.** Single-process VR mode:
+  `UnifiedActivity` extends the Spatial SDK `AppSystemActivity` (a plain
+  `android.app.Activity`), so it owns `MainViewModel` directly and calls
+  `closeForHostDestroy()` in `onDestroy` (cancels `viewModelScope`). Initial scene
+  selection reads `currentScreen.value` synchronously (no `runBlocking` on the main
+  thread); a video surface delivered synchronously inside `Entity.create` is
+  adopted rather than treated as stale. 246/246 JVM tests (190 Companion + 56 Kiosk).
+- **Track 2 — rollout audit hardening.** Ephemeral PostgreSQL clusters
+  (`production_rollout_audit.mjs`, `booking-races.py`) place the Unix socket in a
+  short `/tmp/pg_sock_*` directory (removed on teardown) so long `TMPDIR`s never
+  exceed the 104-byte macOS `sun_path` limit; `psql` receives credentials via
+  `PGPASSWORD`, never in argv.
+- **Track 3 — `.gitlab-ci.yml` + fleet benchmark.** Four stages: `quality_gate`
+  (quality gate + Android JVM tests), `backend_and_contention` (backend suite +
+  native PostgreSQL race proofs), `browser_e2e` (Python unit + Playwright
+  scenarios), `fleet_and_audit` (16-pod `fleet_simulator.py` + hermetic rollout
+  audit). The simulator scopes its operator session to ORG_A, issues one
+  adversarial ORG_B `pod_device_commands` insert and requires HTTP 403
+  (`adversarial_cross_tenant_rejected: true`); validation uses `require()` so
+  `python3 -O` cannot strip it.
 
 ## Historical baseline: dashboard migration complete
 

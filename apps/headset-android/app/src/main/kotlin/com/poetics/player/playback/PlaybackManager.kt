@@ -79,6 +79,23 @@ class PlaybackManager(
 
     private var currentSubtitlePreferences: SubtitlePreferences = SubtitlePreferences()
 
+    // ── Single-process host (UnifiedActivity) ───────────────
+
+    /**
+     * In-process playback host. When set, [play]/[stop]/[pause]/[resume] are delegated to it
+     * instead of the legacy ImmersivePlaybackActivity + VrPlaybackBridge path, and position/state
+     * arrive via [updateFromUnifiedActivity]. Registered by UnifiedActivity in onCreate (before the
+     * scene exists, so the first heartbeat command is already routed in-process) and cleared in
+     * onDestroy.
+     */
+    @Volatile
+    var surfaceProvider: PlaybackSurfaceProvider? = null
+
+    /** True while the current (or last) playback was started through [surfaceProvider]. */
+    @Volatile
+    var isUsingSurfaceProvider: Boolean = false
+        private set
+
     // ── Player access (for UI binding) ──────────────────────
 
     fun getPlayer(): ExoPlayer? = player
@@ -159,6 +176,16 @@ class PlaybackManager(
         val wasReplacingImmersive = stopForReplacement()
         _videoFormat.value = detectedFormat
         _videoType.value = detectedType
+
+        surfaceProvider?.let { provider ->
+            return playViaSurfaceProvider(
+                provider = provider,
+                actualVideoFileName = actualVideoFileName,
+                experienceId = experienceId,
+                subtitlePreferences = subtitlePreferences,
+                introVideoFileNames = introVideoFileNames,
+            )
+        }
 
         if (detectedFormat.usesImmersiveActivity) {
             val immersiveQueue = buildImmersiveQueue(actualVideoFileName, introVideoFileNames)
@@ -246,15 +273,67 @@ class PlaybackManager(
         return false
     }
 
+    /**
+     * Single-process path: hand the (already validated) queue to the in-process host.
+     * Every format — flat or immersive — is rendered by the host's Spatial SDK panel,
+     * so no embedded ExoPlayer, immersive Intent, or bridge file is involved.
+     */
+    private fun playViaSurfaceProvider(
+        provider: PlaybackSurfaceProvider,
+        actualVideoFileName: String,
+        experienceId: String,
+        subtitlePreferences: SubtitlePreferences,
+        introVideoFileNames: List<String>,
+    ): Boolean {
+        val queue = buildImmersiveQueue(actualVideoFileName, introVideoFileNames)
+        val firstVideoFileName = queue.firstOrNull() ?: actualVideoFileName
+        val firstFile = MediaFiles.resolve(videoDir, firstVideoFileName) ?: return rejectMediaName()
+        val firstFormat = videoFormatResolver.resolve(firstFile).format
+        Log.i(
+            TAG,
+            "Delegating playback to in-process host first=$firstVideoFileName main=$actualVideoFileName queue=$queue with $firstFormat",
+        )
+
+        wakeForPlaybackLaunch()
+        isUsingSurfaceProvider = true
+        isLaunchingImmersive = false
+        HeartbeatService.immersiveLaunchInProgress = false
+        _currentExperienceId.value = experienceId
+        _currentVideoFileName.value = actualVideoFileName
+        _playbackState.value = PlaybackState.LOADING
+        _errorMessage.value = null
+        vrLaunchTimeMs = System.currentTimeMillis()
+
+        val started = runCatching {
+            provider.startPlayback(
+                videoFileName = firstVideoFileName,
+                experienceId = experienceId,
+                format = firstFormat,
+                subtitlePreferences = subtitlePreferences,
+                introVideoFileNames = queue.drop(1),
+            )
+        }
+        started.onFailure { error ->
+            Log.e(TAG, "In-process playback host failed to start $firstVideoFileName", error)
+            reportError(error.message ?: "Playback host failed to start")
+        }
+        return started.isSuccess
+    }
+
     /** Stop playback and return to idle (§3 "stop" command). */
     fun stop() {
         Log.i(TAG, "stop()")
         isLaunchingImmersive = false  // clear flag — VR activity is done or stopping
-        // For 360° videos, send stop command via cross-process bridge.
-        // Do NOT call VrPlaybackBridge.clear() here — the command file must stay
-        // until the VR process's positionUpdater reads it (up to 500ms poll interval).
-        // The VR activity clears the bridge in its own onDestroy().
-        if (_videoFormat.value.usesImmersiveActivity) {
+        if (isUsingSurfaceProvider) {
+            // Single-process host: stop in-process, never touch the cross-process bridge.
+            isUsingSurfaceProvider = false
+            runCatching { surfaceProvider?.stopPlayback() }
+                .onFailure { Log.w(TAG, "In-process playback host failed to stop", it) }
+        } else if (_videoFormat.value.usesImmersiveActivity) {
+            // For 360° videos, send stop command via cross-process bridge.
+            // Do NOT call VrPlaybackBridge.clear() here — the command file must stay
+            // until the VR process's positionUpdater reads it (up to 500ms poll interval).
+            // The VR activity clears the bridge in its own onDestroy().
             VrPlaybackBridge.writeCommand(appContext, "stop")
         }
         stopInternal()
@@ -273,6 +352,13 @@ class PlaybackManager(
 
     /** Pause the current video (§3 "pause" command). */
     fun pause(): Boolean {
+        if (isUsingSurfaceProvider) {
+            if (_playbackState.value != PlaybackState.PLAYING) return false
+            val paused = surfaceProvider?.pausePlayback() == true
+            if (paused) _playbackState.value = PlaybackState.PAUSED
+            return paused
+        }
+
         // For 360° videos, send pause command via cross-process bridge
         if (_videoFormat.value.usesImmersiveActivity) {
             if (_playbackState.value != PlaybackState.PLAYING) return false
@@ -290,6 +376,13 @@ class PlaybackManager(
 
     /** Resume the current video (§3 "resume" command). */
     fun resume(): Boolean {
+        if (isUsingSurfaceProvider) {
+            if (_playbackState.value != PlaybackState.PAUSED) return false
+            val resumed = surfaceProvider?.resumePlayback() == true
+            if (resumed) _playbackState.value = PlaybackState.PLAYING
+            return resumed
+        }
+
         if (_videoFormat.value.usesImmersiveActivity) {
             if (_playbackState.value != PlaybackState.PAUSED) return false
             VrPlaybackBridge.writeCommand(appContext, "resume")
@@ -311,7 +404,8 @@ class PlaybackManager(
         val target = (clamped * maxVol).toInt()
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         Log.i(TAG, "setVolume level=$clamped target=$target/$maxVol")
-        if (_videoFormat.value.usesImmersiveActivity) {
+        // The in-process host shares this AudioManager stream, so no bridge command is needed.
+        if (!isUsingSurfaceProvider && _videoFormat.value.usesImmersiveActivity) {
             VrPlaybackBridge.writeCommand(appContext, "volume:$clamped")
         }
         return true
@@ -319,6 +413,9 @@ class PlaybackManager(
 
     /** Update position — called periodically by the heartbeat or a ticker. */
     override fun updatePosition() {
+        // Single-process host pushes position/state via updateFromUnifiedActivity().
+        if (isUsingSurfaceProvider) return
+
         // For 360° videos, read position and state from the cross-process bridge file
         if (_videoFormat.value.usesImmersiveActivity) {
             val bridgeData = VrPlaybackBridge.readPosition(appContext)
@@ -361,10 +458,48 @@ class PlaybackManager(
 
     /** Release the player entirely (call on app shutdown). */
     fun release() {
+        if (isUsingSurfaceProvider) {
+            isUsingSurfaceProvider = false
+            runCatching { surfaceProvider?.stopPlayback() }
+        }
         player?.release()
         player = null
         currentSubtitlePreferences = SubtitlePreferences()
         _playbackState.value = PlaybackState.IDLE
+    }
+
+    // ── Single-process host callbacks ───────────────────────
+
+    /**
+     * Called by the in-process host (UnifiedActivity) to push playback progress and state.
+     * Replaces VrPlaybackBridge file polling when [surfaceProvider] is in use.
+     */
+    fun updateFromUnifiedActivity(
+        positionSec: Int,
+        durationSec: Int,
+        state: PlaybackState,
+        experienceId: String?,
+        videoFileName: String?,
+    ) {
+        if (!isUsingSurfaceProvider) {
+            Log.d(TAG, "Ignoring host state update ($state) — no in-process playback active")
+            return
+        }
+        _positionSeconds.value = positionSec.coerceAtLeast(0)
+        _durationSeconds.value = durationSec.coerceAtLeast(0)
+        if (_playbackState.value != state) {
+            Log.i(TAG, "State update from in-process host: ${_playbackState.value} -> $state")
+            _playbackState.value = state
+        }
+        if (experienceId != null) _currentExperienceId.value = experienceId
+        if (videoFileName != null) _currentVideoFileName.value = videoFileName
+    }
+
+    /** Called by the in-process host when ExoPlayer reports an unrecoverable error. */
+    fun reportError(message: String) {
+        Log.e(TAG, "Playback error reported by host: $message")
+        _errorMessage.value = message
+        _playbackState.value = PlaybackState.ERROR
     }
 
     // ── Internal ────────────────────────────────────────────
@@ -377,6 +512,15 @@ class PlaybackManager(
     }
 
     private fun stopForReplacement(): Boolean {
+        if (isUsingSurfaceProvider) {
+            isUsingSurfaceProvider = false
+            runCatching { surfaceProvider?.stopPlayback() }
+                .onFailure { Log.w(TAG, "In-process playback host failed to stop for replacement", it) }
+            stopInternal()
+            isLaunchingImmersive = false
+            HeartbeatService.immersiveLaunchInProgress = false
+            return false
+        }
         val wasImmersive = _videoFormat.value.usesImmersiveActivity
         if (_videoFormat.value.usesImmersiveActivity) {
             VrPlaybackBridge.writeCommand(appContext, "stop")

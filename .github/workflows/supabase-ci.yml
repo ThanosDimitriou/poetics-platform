@@ -4,17 +4,24 @@ on:
   push:
     paths:
       - 'supabase/**'
+      - 'scripts/pnpm.mjs'
+      - 'scripts/node-runtime.mjs'
+      - 'package.json'
       - '.github/workflows/supabase-ci.yml'
   pull_request:
     paths:
       - 'supabase/**'
+      - 'scripts/pnpm.mjs'
+      - 'scripts/node-runtime.mjs'
+      - 'package.json'
+      - '.github/workflows/supabase-ci.yml'
 
 jobs:
   supabase:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:16
         env:
           POSTGRES_PASSWORD: local-test-password
           POSTGRES_DB: poetics_test_booking
@@ -31,20 +38,27 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - run: npm ci --prefix supabase/tests --ignore-scripts
-      - name: Hermetic Edge Function tests
-        run: npm --prefix supabase/tests run test:handlers
-      - name: PostgreSQL transaction tests (WASM)
-        run: npm --prefix supabase/tests run test:sql
-      - name: Full schema and tenant-isolation regressions
-        run: npm --prefix supabase/tests run test:schema
-      - name: Native independent-connection contention tests
+      - name: Backend suite (80 handler + 56 SQL + 122 schema tests)
+        run: node scripts/pnpm.mjs test:backend
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PostgreSQL 16 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends postgresql-client-16
+          psql --version
+      - name: Native PostgreSQL 16 independent-connection contention proofs (4/4)
         env:
           POSTGRES_TEST_URL: postgresql://postgres:local-test-password@127.0.0.1:5432/poetics_test_booking
-        run: python3 supabase/tests/booking-races.py
+        run: python supabase/tests/booking-races.py
       - run: supabase --version
       - run: test -f supabase/config.toml
       - run: ls supabase/migrations/*.sql

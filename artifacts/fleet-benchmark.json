@@ -1,0 +1,42 @@
+{
+  "scope": "localhost mock HTTP command queue only",
+  "clients": 16,
+  "inserts": 160,
+  "verified_reads": 160,
+  "unique_command_ids": 160,
+  "seconds": 0.103,
+  "mock_insert_mean_ms": 5.797,
+  "mock_insert_max_ms": 24.858,
+  "mock_insert_p50_ms": 4.241,
+  "mock_insert_p95_ms": 19.912,
+  "mock_insert_p99_ms": 24.201,
+  "throughput_commands_per_sec": 1553.798,
+  "lifecycle": [
+    "launch",
+    "set_volume",
+    "pause",
+    "resume",
+    "stop"
+  ],
+  "command_breakdown": {
+    "launch": 32,
+    "set_volume": 32,
+    "pause": 32,
+    "resume": 32,
+    "stop": 32
+  },
+  "session_memberships": [
+    "11111111-1111-4111-8111-111111111111"
+  ],
+  "adversarial_cross_tenant_rejected": true,
+  "adversarial_cross_tenant_status": 403,
+  "tenant_isolation_verified": true,
+  "leaked_commands": 0,
+  "status": "passed",
+  "limitations": [
+    "In-memory fixture; not Supabase persistence or RLS verification",
+    "Cross-tenant 403 comes from the mock membership check, not Postgres RLS policies",
+    "No device command acknowledgement, telemetry, playback, Wi-Fi or hardware SLA measurement",
+    "Latency percentiles describe the loopback mock insert path, not Quest 3S delivery"
+  ]
+}
