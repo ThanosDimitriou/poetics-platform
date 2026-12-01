@@ -2,7 +2,6 @@ package com.poetics.player.ui
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -49,7 +48,6 @@ import com.meta.spatial.toolkit.VideoSurfacePanelRegistration
 import com.meta.spatial.toolkit.Visible
 import com.meta.spatial.vr.VRFeature
 import com.poetics.player.Constants
-import com.poetics.player.playback.MediaFiles
 import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.playback.PlaybackState
 import com.poetics.player.playback.SidecarSubtitleParser
@@ -273,9 +271,9 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
             return
         }
 
-        val videoFile = MediaFiles.resolve(File(Constants.VIDEO_DIR), videoFileName)
-        if (videoFile?.isFile != true) {
-            Log.e(TAG, "Video file missing or outside the media directory")
+        val videoFile = File(Constants.VIDEO_DIR, videoFileName)
+        if (!videoFile.exists()) {
+            Log.e(TAG, "Video file not found: ${videoFile.absolutePath}")
             writeBridgeState(PlaybackState.ERROR)
             finish()
             return
@@ -326,9 +324,9 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
         val remainingQueue = ArrayDeque(remainingPlaybackQueueFromIntent())
         while (remainingQueue.isNotEmpty()) {
             val nextVideoFileName = remainingQueue.removeFirst()
-            val nextVideoFile = MediaFiles.resolve(File(Constants.VIDEO_DIR), nextVideoFileName)
-            if (nextVideoFile?.isFile != true) {
-                Log.w(TAG, "Queued immersive item missing or invalid, skipping")
+            val nextVideoFile = File(Constants.VIDEO_DIR, nextVideoFileName)
+            if (!nextVideoFile.exists()) {
+                Log.w(TAG, "Queued immersive item missing, skipping: ${nextVideoFile.absolutePath}")
                 continue
             }
 
@@ -498,34 +496,11 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
                             }
                         }
                     }
-                    "resume" -> {
-                        exoPlayer?.let { player ->
-                            if (!player.isPlaying) {
-                                player.play()
-                                Log.i(TAG, "Resumed 360° playback via bridge command")
-                            }
-                        }
-                    }
                     "stop" -> {
                         Log.i(TAG, "Stopping 360° playback via bridge command")
                         returnToIdle()
                         finish()
                         return  // Don't schedule next update — activity is finishing
-                    }
-                    else -> {
-                        if (cmd.startsWith("volume:")) {
-                            val levelStr = cmd.removePrefix("volume:")
-                            val level = levelStr.toFloatOrNull()
-                            if (level != null) {
-                                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                                audioManager?.let { am ->
-                                    val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                    val target = (level.coerceIn(0f, 1f) * maxVol).toInt()
-                                    am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-                                    Log.i(TAG, "Applied volume $target/$maxVol via bridge command")
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -683,10 +658,6 @@ class ImmersivePlaybackActivity : AppSystemActivity() {
 
         returnToIdleRequested = true
         Log.i(TAG, "Returning control to MainActivity for idle lobby relaunch")
-        // The compositor may remove this surface as soon as MainActivity starts,
-        // before onDestroy runs. Detach the decoder before that transition.
-        exoPlayer?.stop()
-        exoPlayer?.clearVideoSurface()
         startActivity(
             Intent(this, MainActivity::class.java).apply {
                 addFlags(

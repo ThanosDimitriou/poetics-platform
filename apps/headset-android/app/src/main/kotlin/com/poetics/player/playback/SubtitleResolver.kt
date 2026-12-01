@@ -89,7 +89,6 @@ object SubtitleResolver {
         videoDir: File,
         videoUri: Uri,
     ): PreparedSubtitleMedia {
-        require(MediaFiles.resolve(videoDir, videoFileName) != null) { "Invalid media file name" }
         val mediaItemBuilder = MediaItem.Builder().setUri(videoUri)
         val sidecars = if (preferences.enabled) discoverSidecars(videoFileName, videoDir) else emptyList()
 
@@ -116,7 +115,6 @@ object SubtitleResolver {
         videoDir: File,
         videoUri: Uri,
     ): MediaItem {
-        require(MediaFiles.resolve(videoDir, videoFileName) != null) { "Invalid media file name" }
         val mediaItemBuilder = MediaItem.Builder().setUri(videoUri)
 
         findSidecar(videoFileName, videoDir)?.let { subtitle ->
@@ -134,13 +132,12 @@ object SubtitleResolver {
     }
 
     internal fun discoverSidecars(videoFileName: String, videoDir: File): List<SidecarSubtitleAsset> {
-        if (MediaFiles.resolve(videoDir, videoFileName) == null) return emptyList()
         val baseName = videoFileName.substringBeforeLast('.')
         val files = videoDir.listFiles().orEmpty()
 
         return files
             .asSequence()
-            .filter { MediaFiles.resolve(videoDir, it.name) != null && it.isFile }
+            .filter { it.isFile }
             .mapNotNull { file ->
                 val extension = file.extension.lowercase()
                 if (extension !in SUBTITLE_EXTENSIONS) {
@@ -193,7 +190,8 @@ object SubtitleResolver {
      * Check whether a video file exists in VIDEO_DIR.
      */
     fun videoExists(videoFileName: String): Boolean {
-        return MediaFiles.resolve(File(Constants.VIDEO_DIR), videoFileName)?.isFile == true
+        val file = File(Constants.VIDEO_DIR, videoFileName)
+        return file.exists()
     }
 
     /**
@@ -204,7 +202,7 @@ object SubtitleResolver {
     }
 
     internal fun videoUri(videoFileName: String, videoDir: File): Uri {
-        return Uri.fromFile(requireNotNull(MediaFiles.resolve(videoDir, videoFileName)) { "Invalid media file name" })
+        return Uri.fromFile(File(videoDir, videoFileName))
     }
 
     /**
@@ -219,7 +217,7 @@ object SubtitleResolver {
         val dir = videoDir
         if (!dir.exists() || !dir.isDirectory) return emptyList()
         return dir.listFiles()
-            ?.filter { MediaFiles.resolve(videoDir, it.name) != null && it.isFile && it.extension.lowercase() in listOf("mp4", "mkv", "webm") }
+            ?.filter { it.isFile && it.extension.lowercase() in listOf("mp4", "mkv", "webm") }
             ?.map { it.name }
             ?.sorted()
             ?: emptyList()
@@ -242,7 +240,13 @@ object SubtitleResolver {
         }
     }
 
-    private fun normalizeLanguageTag(value: String?): String? = LanguageUtils.normalize(value)
+    private fun normalizeLanguageTag(value: String?): String? {
+        return value
+            ?.trim()
+            ?.replace('_', '-')
+            ?.lowercase()
+            ?.takeUnless { it.isBlank() || it == "auto" }
+    }
 
     private fun extensionPriority(extension: String): Int {
         return SUBTITLE_EXTENSIONS.indexOf(extension.lowercase()).let { if (it >= 0) it else SUBTITLE_EXTENSIONS.size }

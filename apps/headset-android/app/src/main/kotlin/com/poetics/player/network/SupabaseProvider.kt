@@ -7,7 +7,6 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.realtime
-import io.github.jan.supabase.logging.LogLevel
 import io.ktor.client.engine.cio.CIO
 
 /**
@@ -21,21 +20,6 @@ object SupabaseProvider {
             supabaseUrl = Constants.SUPABASE_URL,
             supabaseKey = Constants.SUPABASE_ANON_KEY,
         ) {
-            httpEngine = CIO.create()
-            defaultLogLevel = LogLevel.DEBUG
-            defaultLoggingFactory = { _ ->
-                object : io.github.jan.supabase.logging.SupabaseLoggingProcessor {
-                    override fun isEnabled(logLevel: LogLevel): Boolean = true
-                    override fun processLog(logLevel: LogLevel, tag: String, throwable: Throwable?, message: String) {
-                        val fullTag = "Supabase:$tag"
-                        if (throwable != null) {
-                            android.util.Log.e(fullTag, message, throwable)
-                        } else {
-                            android.util.Log.d(fullTag, message)
-                        }
-                    }
-                }
-            }
             install(Auth) {
                 // We manage sessions manually (importSession from stored tokens)
                 autoLoadFromStorage = false

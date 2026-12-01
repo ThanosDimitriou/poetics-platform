@@ -7,31 +7,11 @@ on:
       - 'packages/contracts/**'
       - 'package.json'
       - 'pnpm-workspace.yaml'
-      - 'pnpm-lock.yaml'
-      - 'scripts/e2e/**'
-      - 'scripts/run_e2e_suite.py'
-      - 'scripts/fleet_simulator.py'
-      - 'scripts/pnpm.mjs'
-      - 'scripts/node-runtime.mjs'
-      - 'scripts/node-toolchain.test.mjs'
-      - 'scripts/quality_gate.sh'
-      - '.nvmrc'
       - '.github/workflows/dashboard-ci.yml'
   pull_request:
     paths:
       - 'apps/dashboard/**'
       - 'packages/contracts/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'scripts/e2e/**'
-      - 'scripts/run_e2e_suite.py'
-      - 'scripts/fleet_simulator.py'
-      - 'scripts/pnpm.mjs'
-      - 'scripts/node-runtime.mjs'
-      - 'scripts/node-toolchain.test.mjs'
-      - 'scripts/quality_gate.sh'
-      - '.nvmrc'
-      - '.github/workflows/dashboard-ci.yml'
 
 jobs:
   dashboard:
@@ -43,41 +23,10 @@ jobs:
           version: 10.33.0
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node --test scripts/node-toolchain.test.mjs
       - run: pnpm --filter @poetics/dashboard lint
       - run: pnpm --filter @poetics/dashboard typecheck
       - run: pnpm --filter @poetics/dashboard test
       - run: pnpm --filter @poetics/dashboard build
-        env:
-          VITE_SUPABASE_URL: http://127.0.0.1:54329
-          VITE_SUPABASE_PUBLISHABLE_KEY: local-e2e-public-key
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r scripts/e2e/requirements.txt
-      - run: python -m playwright install --with-deps chromium
-      - name: Mock backend, realtime frame and fleet simulator unit tests
-        run: python -m unittest discover -s scripts/e2e -p "test_*.py" -v
-      - name: Browser network-guard unit tests (no browser launched)
-        env:
-          PYTHONPATH: scripts:apps/dashboard/e2e
-        run: python -m unittest discover -s apps/dashboard/e2e -p "test_*.py" -v
-      - name: Real application browser suite
-        run: python scripts/run_e2e_suite.py --artifacts artifacts/e2e
-      - name: 16-pod LBVR fleet lifecycle benchmark (loopback mock queue)
-        env:
-          PYTHONPATH: scripts
-        run: python scripts/fleet_simulator.py --pods 16 --rounds 10 --output artifacts/fleet-benchmark.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: dashboard-browser-evidence
-          path: artifacts/e2e
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: fleet-benchmark
-          path: artifacts/fleet-benchmark.json

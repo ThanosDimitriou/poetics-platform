@@ -41,7 +41,7 @@ export const KioskConfigSchema = z.object({
   experience_name: z.string().nullable().optional(),
   video_file_name: z.string().nullable().optional(),
   intro_video_file_names: z.array(z.string()).default([]),
-  duration_seconds: z.number().int().nonnegative().nullable().optional(),
+  duration_seconds: z.number().int().nullable().optional(),
   subtitles: z
     .object({
       enabled: z.boolean().default(false),
@@ -49,10 +49,6 @@ export const KioskConfigSchema = z.object({
     })
     .nullable()
     .optional()
-}).superRefine((config, context) => {
-  if (!config.enabled) return;
-  if (!config.experience_id) context.addIssue({ code: z.ZodIssueCode.custom, path: ['experience_id'], message: 'Enabled kiosk requires an experience ID.' });
-  if (!config.video_file_name?.trim()) context.addIssue({ code: z.ZodIssueCode.custom, path: ['video_file_name'], message: 'Enabled kiosk requires a playable filename.' });
 });
 
 export const HeartbeatRequestSchema = z.object({
@@ -74,8 +70,6 @@ export const HeartbeatRequestSchema = z.object({
 
 export const HeartbeatResponseSchema = z.object({
   ok: z.boolean(),
-  telemetry_persisted: z.boolean().optional(),
-  telemetry_error: z.enum(['experience_lookup_failed', 'telemetry_write_failed', 'device_write_failed']).nullable().optional(),
   pod_id: uuid.nullable().optional(),
   pending_commands: z.array(DeviceCommandSchema).default([]),
   kiosk: KioskConfigSchema.nullable().optional(),

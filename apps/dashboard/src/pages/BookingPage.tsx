@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { bookingAttemptKey, clearBookingAttempt } from '@/lib/bookingAttempt';
 import { useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { format } from 'date-fns';
@@ -30,7 +29,6 @@ interface SlotAvailability {
   timeslot: string;
   available: number;
   total: number;
-  slot_starts_at?: string;
 }
 
 interface EventInfo {
@@ -43,8 +41,6 @@ interface EventInfo {
   status: string;
   requires_prepayment: boolean;
   default_ticket_price: number;
-  time_zone?: string | null;
-  booking_configured?: boolean;
 }
 
 interface DateOption {
@@ -165,29 +161,6 @@ function QrCheckinCode({ bookingId, bookingCode }: { bookingId: string; bookingC
   );
 }
 
-const DEFAULT_CONSENT_SECTIONS = [
-  {
-    title: 'Understanding of Risks',
-    body: 'I understand that the use of virtual reality (VR) equipment may cause dizziness, nausea, disorientation, headache, eye strain, loss of balance, or other temporary discomforts. In rare cases, individuals with a history of epileptic seizures or photosensitivity may experience symptoms during or after VR use.\nFor minors, VR use may involve heightened risks including dizziness, risk of falls or collisions, and potential effects on visual development at younger ages.',
-  },
-  {
-    title: 'Health Responsibility',
-    body: 'I declare that, to the best of my knowledge, I do not suffer from medical conditions that make VR use unsafe, including epilepsy, photosensitivity, serious heart disease, severe psychiatric disorders, or significant balance or vision problems.\nIf I am the parent or legal guardian of a minor participant, I confirm that the minor does not suffer from epilepsy, photosensitivity, serious heart or respiratory conditions, significant vision or balance issues, or psychological or psychiatric disorders that could make VR participation unsafe.',
-  },
-  {
-    title: 'Equipment Use and Safety',
-    body: 'I agree to use all VR equipment strictly according to the instructions provided by Poetics staff. I will remain seated or standing only in the designated area and avoid sudden movements or unsafe behavior. I will respect the equipment, venue, and other participants.\nIf I feel any discomfort (including dizziness, nausea, panic, pain, or visual disturbance), I will immediately stop the experience, remove the VR equipment, and notify staff.',
-  },
-  {
-    title: 'Supervision of Minors',
-    body: 'If the participant is a minor, the parent or legal guardian assumes full responsibility for supervising the minor during the VR experience, remaining present on-site and ensuring the minor follows all instructions and stops the experience immediately if discomfort occurs.',
-  },
-  {
-    title: 'Voluntary Participation & Liability Waiver',
-    body: 'Participation in the Poetics VR experience is voluntary. I acknowledge that VR experiences involve inherent risks and voluntarily assume all risks related to my participation.\nTo the fullest extent permitted by applicable law, I waive any claims, demands, or legal actions against Poetics, its partners, affiliates, employees, and agents for any physical, psychological, or material injury arising from participation in the Poetics VR experience, except in cases of fraud or gross negligence.',
-  },
-];
-
 export default function BookingPage() {
   const { token, status: routeStatus } = useParams<{ token: string; status?: string }>();
 
@@ -212,9 +185,8 @@ export default function BookingPage() {
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [isMinor, setIsMinor] = useState(false);
   const [guardianConsent, setGuardianConsent] = useState(false);
-  const bookingInFlight = useRef(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [consentSections, setConsentSections] = useState<{title: string; body: string}[]>(DEFAULT_CONSENT_SECTIONS);
+  const [consentSections, setConsentSections] = useState<{title: string; body: string}[]>([]);
   const [consentAdultLabel, setConsentAdultLabel] = useState('I have read and agree to the Consent & Liability Release Statement.');
   const [consentMinorLabel, setConsentMinorLabel] = useState('I am the parent or legal guardian. I have read the Consent & Liability Release and agree on behalf of the minor, assuming full responsibility for their supervision and safety.');
 
@@ -226,23 +198,52 @@ export default function BookingPage() {
     experience: string;
     event_date?: string;
     event_name?: string;
-    event_time_zone?: string;
-    slot_starts_at?: string;
   } | null>(null);
 
   const singleExperience = experiences.length === 1;
   const isWaitlist = event?.booking_mode === 'waitlist';
+
+  const fetchConsentText = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/rpc/get_consent_settings`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({}),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        for (const row of data) {
+          if (row.key === 'consent_sections') {
+            try {
+              setConsentSections(JSON.parse(row.value));
+            } catch {
+              setConsentSections([]);
+            }
+          } else if (row.key === 'consent_adult_label') {
+            setConsentAdultLabel(row.value);
+          } else if (row.key === 'consent_minor_label') {
+            setConsentMinorLabel(row.value);
+          }
+        }
+      }
+    } catch {
+      // Ignore consent copy fetch failures; the booking flow still renders.
+    }
+  }, []);
 
   const fetchAvailability = useCallback(async () => {
     try {
       const clientLocalTime = `${String(new Date().getHours()).padStart(2,'0')}:${String(new Date().getMinutes()).padStart(2,'0')}`;
       const res = await fetch(`${SUPABASE_URL}/functions/v1/get-availability`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        },
+        headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
         body: JSON.stringify({ token, client_local_time: clientLocalTime }),
       });
       if (!res.ok) {
@@ -259,7 +260,6 @@ export default function BookingPage() {
         setStep('date');
       } else {
         // Single event
-        if (data.event?.booking_configured === false) throw new Error('Booking setup is incomplete. Please contact the venue to confirm its time zone.');
         setIsSeries(false);
         setEvent(data.event);
         setExperiences(data.experiences);
@@ -283,7 +283,6 @@ export default function BookingPage() {
   }, [token]);
 
   const selectDate = (dateOption: DateOption) => {
-    if (dateOption.event.booking_configured === false) return;
     setSelectedDateOption(dateOption);
     setEvent(dateOption.event);
     setExperiences(dateOption.experiences);
@@ -303,30 +302,25 @@ export default function BookingPage() {
     }
   };
 
-  const fetchConfirmedBooking = useCallback(async (bookingId: string | null, sessionId: string, signal: AbortSignal) => {
+  const fetchConfirmedBooking = useCallback(async (bookingId?: string | null, sessionId?: string | null) => {
     try {
       // Poll a few times since the webhook may still be processing
       for (let i = 0; i < 10; i++) {
-        if (signal.aborted) return;
         const res = await fetch(`${SUPABASE_URL}/functions/v1/verify-checkout-session`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
           },
           body: JSON.stringify({
             booking_id: bookingId,
             session_id: sessionId,
           }),
-          signal,
         });
 
         if (res.ok) {
           const data = await res.json();
-          if (signal.aborted) return;
           if (data.booking) {
-            if (token) clearBookingAttempt(token);
             setConfirmedBooking({
               booking_id: data.booking.booking_id,
               booking_code: data.booking.booking_code,
@@ -335,30 +329,26 @@ export default function BookingPage() {
               experience: data.booking.experience,
               event_date: data.booking.event_date,
               event_name: data.booking.event_name,
-              event_time_zone: data.booking.event_time_zone,
-              slot_starts_at: data.booking.slot_starts_at,
             });
             setStep('confirmed');
             return;
           }
         }
 
-        if (res.status !== 202 && res.status !== 503) {
+        if (res.status !== 202) {
           const data = await res.json().catch(() => ({}));
           throw new Error(data.error || 'We could not confirm your payment yet.');
         }
 
         await new Promise(r => setTimeout(r, 2000));
       }
-      if (signal.aborted) return;
       setStep('error');
-      setErrorMessage('Payment confirmation is still processing. Refresh this confirmation page in a moment to check its status.');
+      setErrorMessage('Your payment went through, but booking confirmation is still processing. Please refresh in a moment.');
     } catch (error: unknown) {
-      if (signal.aborted) return;
       setStep('error');
       setErrorMessage(getErrorMessage(error, 'We could not confirm your payment yet.'));
     }
-  }, [token]);
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -372,10 +362,8 @@ export default function BookingPage() {
       const params = new URLSearchParams(window.location.search);
       const bookingId = params.get('booking_id');
       const sessionId = params.get('session_id');
-      if (sessionId) {
-        const controller = new AbortController();
-        void fetchConfirmedBooking(bookingId, sessionId, controller.signal);
-        return () => controller.abort();
+      if (bookingId || sessionId) {
+        void fetchConfirmedBooking(bookingId, sessionId);
       } else {
         setStep('error');
         setErrorMessage('Missing payment confirmation details. Please refresh this page.');
@@ -385,14 +373,15 @@ export default function BookingPage() {
     if (routeStatus === 'cancel') {
       setStep('payment_cancelled');
       void fetchAvailability();
+      void fetchConsentText();
       return;
     }
 
     void fetchAvailability();
-  }, [token, routeStatus, fetchAvailability, fetchConfirmedBooking]);
+    void fetchConsentText();
+  }, [token, routeStatus, fetchAvailability, fetchConsentText, fetchConfirmedBooking]);
 
   const handleBook = async () => {
-    if (bookingInFlight.current) return;
     const validation = bookingSchema.safeParse({ guest_name: guestName, guest_email: guestEmail });
     if (!validation.success) {
       const errors: Record<string, string> = {};
@@ -407,30 +396,18 @@ export default function BookingPage() {
       return;
     }
     setFormErrors({});
-    if (!token || !selectedExperience || event?.booking_configured === false) return;
-    bookingInFlight.current = true;
     setStep('confirming');
 
     const requiresPrepayment = event?.requires_prepayment && (event?.default_ticket_price ?? 0) > 0;
 
     try {
-      const idempotencyKey = await bookingAttemptKey(token, {
-        guest_name: guestName.trim(), guest_email: guestEmail.trim().toLowerCase(),
-        experience_id: selectedExperience.id, event_id: selectedDateOption?.event_id || null,
-        timeslot: selectedSlot, waitlist: isWaitlist || false,
-      });
       if (requiresPrepayment) {
         // Redirect to Stripe Checkout
         const res = await fetch(`${SUPABASE_URL}/functions/v1/create-checkout-session`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          },
+          headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
           body: JSON.stringify({
             token,
-            idempotency_key: idempotencyKey,
             guest_name: guestName.trim(),
             guest_email: guestEmail.trim(),
             experience_id: selectedExperience!.id,
@@ -443,10 +420,7 @@ export default function BookingPage() {
           }),
         });
         const data = await res.json();
-        if (!res.ok) {
-          if (res.status === 409 && /expired/i.test(data.error || '')) clearBookingAttempt(token);
-          throw new Error(data.error || 'Failed to start payment');
-        }
+        if (!res.ok) throw new Error(data.error || 'Failed to start payment');
         // Redirect to Stripe
         window.location.href = data.url;
         return;
@@ -455,14 +429,9 @@ export default function BookingPage() {
       // Direct booking (no payment)
       const res = await fetch(`${SUPABASE_URL}/functions/v1/book-slot`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        },
+        headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
         body: JSON.stringify({
           token,
-          idempotency_key: idempotencyKey,
           guest_name: guestName.trim(),
           guest_email: guestEmail.trim(),
           experience_id: selectedExperience!.id,
@@ -475,11 +444,7 @@ export default function BookingPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        if (res.status === 409 && /expired/i.test(data.error || '')) clearBookingAttempt(token);
-        throw new Error(data.error || 'Booking failed');
-      }
-      clearBookingAttempt(token);
+      if (!res.ok) throw new Error(data.error || 'Booking failed');
       setConfirmedBooking({
         booking_id: data.booking.booking_id,
         booking_code: data.booking.booking_code,
@@ -488,15 +453,11 @@ export default function BookingPage() {
         experience: data.booking.experience,
         event_date: data.booking.event_date,
         event_name: data.booking.event_name,
-        event_time_zone: data.booking.event_time_zone,
-        slot_starts_at: data.booking.slot_starts_at,
       });
       setStep('confirmed');
     } catch (error: unknown) {
       setStep('details');
       setFormErrors({ form: getErrorMessage(error, 'Booking failed. Please try again.') });
-    } finally {
-      bookingInFlight.current = false;
     }
   };
 
@@ -592,7 +553,6 @@ export default function BookingPage() {
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Time</p>
                 <p className="text-foreground">{confirmedTimeslotLabel}</p>
-                {(confirmedBooking.event_time_zone || event?.time_zone) && <p className="text-xs text-muted-foreground">{confirmedBooking.event_time_zone || event?.time_zone}</p>}
               </div>
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Experience</p>
@@ -640,7 +600,6 @@ export default function BookingPage() {
             </span>
           </div>
         )}
-        {event?.time_zone && <p className="mt-2 text-xs text-muted-foreground">All times in {event.time_zone}</p>}
       </div>
 
       {/* Stepper */}
@@ -657,16 +616,15 @@ export default function BookingPage() {
               const totalAvailable = sumAvailableSlots(dateOpt.availability);
               const dateStr = format(new Date(dateOpt.event.event_date + 'T00:00:00'), 'EEEE, MMMM d');
               const isFull = totalAvailable === 0;
-              const unconfigured = dateOpt.event.booking_configured === false;
 
               return (
                 <button
                   key={dateOpt.event_id}
-                  disabled={isFull || unconfigured}
+                  disabled={isFull}
                   onClick={() => selectDate(dateOpt)}
                   className={cn(
                     'w-full text-left p-4 rounded-md border transition-all',
-                    isFull || unconfigured
+                    isFull
                       ? 'border-border bg-muted opacity-50 cursor-not-allowed'
                       : 'border-border hover:border-primary bg-card hover:bg-secondary cursor-pointer'
                   )}
@@ -676,11 +634,10 @@ export default function BookingPage() {
                       <p className="font-medium text-foreground">{dateStr}</p>
                       <p className="text-sm text-muted-foreground">
                         {formatTime12(dateOpt.event.start_time)} – {formatTime12(dateOpt.event.end_time)}
-                        {dateOpt.event.time_zone && ` · ${dateOpt.event.time_zone}`}
                       </p>
                     </div>
                     <div className="text-right">
-                      {unconfigured ? <Badge variant="secondary">Venue setup pending</Badge> : isFull ? (
+                      {isFull ? (
                         <Badge variant="secondary" className="text-xs">Full</Badge>
                       ) : (
                         <p className="text-xs text-muted-foreground">{totalAvailable} slots available</p>

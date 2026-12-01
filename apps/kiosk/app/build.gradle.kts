@@ -43,13 +43,6 @@ android {
             manifestPlaceholders["appLabel"] = "Poetics Kiosk"
             versionNameSuffix = "-debug"
         }
-        create("localSmoke") {
-            initWith(getByName("debug"))
-            applicationIdSuffix = ".localsmoke"
-            matchingFallbacks += "debug"
-            manifestPlaceholders["appLabel"] = "Poetics Kiosk Local Smoke"
-            versionNameSuffix = "-local-smoke"
-        }
     }
 
     compileOptions {

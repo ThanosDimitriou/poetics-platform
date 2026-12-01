@@ -3,26 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "packageManager": "pnpm@10.33.0",
-  "engines": {
-    "node": "^24.0.0 || ^26.0.0"
-  },
   "scripts": {
-    "dev:dashboard": "node scripts/pnpm.mjs --filter @poetics/dashboard dev",
-    "build:dashboard": "node scripts/pnpm.mjs --filter @poetics/dashboard build",
-    "lint": "node scripts/pnpm.mjs -r lint",
-    "test": "node scripts/pnpm.mjs --check-runtime && node --test scripts/node-toolchain.test.mjs scripts/production-rollout-audit.test.mjs && node scripts/pnpm.mjs -r test",
-    "typecheck": "node scripts/pnpm.mjs -r typecheck",
-    "verify": "./scripts/quality_gate.sh",
-    "verify:release": "./scripts/quality_gate.sh --android && node scripts/pnpm.mjs test:backend && python3 supabase/tests/booking-races.py && node scripts/pnpm.mjs test:e2e && node scripts/production_rollout_audit.mjs --hermetic --output artifacts/rollout-audit.json",
-    "gate": "./scripts/quality_gate.sh",
-    "gate:all": "./scripts/quality_gate.sh --android",
-    "check:conflicts": "./scripts/check_conflict_markers.sh",
-    "quest:status": "./scripts/quest_fleet.sh status",
-    "record:showcase": "uv run --with playwright python3 scripts/record_showcase.py",
-    "contracts:test": "node scripts/pnpm.mjs --filter @poetics/contracts test",
-    "test:e2e": "uv run --with playwright==1.58.0 python scripts/run_e2e_suite.py",
-    "test:fleet-local": "PYTHONPATH=scripts python3 scripts/fleet_simulator.py",
-    "audit:rollout": "node scripts/production_rollout_audit.mjs --hermetic --output artifacts/rollout-audit.json",
-    "test:backend": "node scripts/pnpm.mjs --check-runtime && npm --prefix supabase/tests run test:handlers && npm --prefix supabase/tests run test:sql && npm --prefix supabase/tests run test:schema"
+    "dev:dashboard": "pnpm --filter @poetics/dashboard dev",
+    "build:dashboard": "pnpm --filter @poetics/dashboard build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "contracts:test": "pnpm --filter @poetics/contracts test"
   }
 }

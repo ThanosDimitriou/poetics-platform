@@ -90,11 +90,8 @@ export default defineConfig(({ mode }) => ({
           'vendor-motion': ['framer-motion'],
           'vendor-icons': ['lucide-react'],
           'vendor-daypicker': ['react-day-picker'],
-          'vendor-jspdf': ['jspdf'],
-          'vendor-html2pdf': ['html2pdf.js'],
         },
       },
     },
-    chunkSizeWarningLimit: 1000,
   },
 }));

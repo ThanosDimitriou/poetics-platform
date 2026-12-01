@@ -2,7 +2,6 @@ package com.poetics.player.playback
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.os.PowerManager
 import android.util.Log
 import androidx.media3.common.PlaybackException
@@ -79,23 +78,6 @@ class PlaybackManager(
 
     private var currentSubtitlePreferences: SubtitlePreferences = SubtitlePreferences()
 
-    // ── Single-process host (UnifiedActivity) ───────────────
-
-    /**
-     * In-process playback host. When set, [play]/[stop]/[pause]/[resume] are delegated to it
-     * instead of the legacy ImmersivePlaybackActivity + VrPlaybackBridge path, and position/state
-     * arrive via [updateFromUnifiedActivity]. Registered by UnifiedActivity in onCreate (before the
-     * scene exists, so the first heartbeat command is already routed in-process) and cleared in
-     * onDestroy.
-     */
-    @Volatile
-    var surfaceProvider: PlaybackSurfaceProvider? = null
-
-    /** True while the current (or last) playback was started through [surfaceProvider]. */
-    @Volatile
-    var isUsingSurfaceProvider: Boolean = false
-        private set
-
     // ── Player access (for UI binding) ──────────────────────
 
     fun getPlayer(): ExoPlayer? = player
@@ -105,7 +87,6 @@ class PlaybackManager(
     }
 
     fun reportableSubtitleTracks(videoFileName: String?): List<String> {
-        if (videoFileName != null && !MediaFiles.isValidName(videoFileName)) return emptyList()
         return if (!videoFileName.isNullOrBlank()) {
             val forVideo = SubtitleResolver.reportableTracksForVideo(videoFileName, videoDir)
             if (forVideo.isNotEmpty()) forVideo else SubtitleResolver.reportableTracks(videoDir)
@@ -130,46 +111,26 @@ class PlaybackManager(
         subtitlePreferences: SubtitlePreferences = SubtitlePreferences(),
         introVideoFileNames: List<String> = emptyList(),
     ): Boolean {
-        if (!MediaFiles.isValidName(videoFileName) || introVideoFileNames.any { !MediaFiles.isValidName(it) }) {
-            return rejectMediaName()
-        }
-        val candidate = MediaFiles.resolve(videoDir, videoFileName) ?: return rejectMediaName()
-        if (introVideoFileNames.any { MediaFiles.resolve(videoDir, it) == null }) return rejectMediaName()
-
         Log.i(TAG, "play() videoFileName=$videoFileName experienceId=$experienceId")
         IdleLobbyBridge.terminateLobbyProcessIfRunning(appContext)
         IdleLobbyBridge.requestClose(appContext)
         currentSubtitlePreferences = subtitlePreferences
 
-        // Check file exists (with fallback variant, e.g. Genesis.mp4 <-> Genesis_360.mp4)
-        val actualVideoFile = if (candidate.isFile) {
-            candidate
-        } else {
-            val altName = if (videoFileName.contains("_360")) {
-                videoFileName.replace("_360", "")
-            } else {
-                val ext = videoFileName.substringAfterLast('.', "")
-                val base = videoFileName.substringBeforeLast('.')
-                if (ext.isNotEmpty()) "${base}_360.$ext" else "${base}_360"
-            }
-            val alt = MediaFiles.resolve(videoDir, altName)
-            if (alt?.isFile == true) alt else candidate
-        }
-        val actualVideoFileName = actualVideoFile.name
-
-        if (!actualVideoFile.isFile) {
+        // Check file exists
+        val videoFile = File(videoDir, videoFileName)
+        if (!videoFile.exists()) {
             Log.e(TAG, "Video not found: $videoFileName")
             _errorMessage.value = "Video not found: $videoFileName"
             _playbackState.value = PlaybackState.ERROR
             return false
         }
 
-        val resolvedFormat = videoFormatResolver.resolve(actualVideoFile)
+        val resolvedFormat = videoFormatResolver.resolve(videoFile)
         val detectedFormat = resolvedFormat.format
         val detectedType = detectedFormat.videoType
         Log.i(
             TAG,
-            "Resolved video format via ${resolvedFormat.source.logLabel}: $detectedFormat ($detectedType) for $actualVideoFileName",
+            "Resolved video format via ${resolvedFormat.source.logLabel}: $detectedFormat ($detectedType) for $videoFileName",
         )
 
         // Stop any current playback first
@@ -177,24 +138,13 @@ class PlaybackManager(
         _videoFormat.value = detectedFormat
         _videoType.value = detectedType
 
-        surfaceProvider?.let { provider ->
-            return playViaSurfaceProvider(
-                provider = provider,
-                actualVideoFileName = actualVideoFileName,
-                experienceId = experienceId,
-                subtitlePreferences = subtitlePreferences,
-                introVideoFileNames = introVideoFileNames,
-            )
-        }
-
         if (detectedFormat.usesImmersiveActivity) {
-            val immersiveQueue = buildImmersiveQueue(actualVideoFileName, introVideoFileNames)
-            val firstImmersiveVideoFileName = immersiveQueue.firstOrNull() ?: actualVideoFileName
-            val firstFile = MediaFiles.resolve(videoDir, firstImmersiveVideoFileName) ?: return rejectMediaName()
-            val firstImmersiveFormat = videoFormatResolver.resolve(firstFile).format
+            val immersiveQueue = buildImmersiveQueue(videoFileName, introVideoFileNames)
+            val firstImmersiveVideoFileName = immersiveQueue.firstOrNull() ?: videoFileName
+            val firstImmersiveFormat = videoFormatResolver.resolve(File(videoDir, firstImmersiveVideoFileName)).format
             Log.i(
                 TAG,
-                "Launching immersive activity for first=$firstImmersiveVideoFileName main=$actualVideoFileName queue=$immersiveQueue with $firstImmersiveFormat",
+                "Launching immersive activity for first=$firstImmersiveVideoFileName main=$videoFileName queue=$immersiveQueue with $firstImmersiveFormat",
             )
             if (!wasReplacingImmersive) {
                 VrPlaybackBridge.clear(appContext)
@@ -216,7 +166,7 @@ class PlaybackManager(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             _currentExperienceId.value = experienceId
-            _currentVideoFileName.value = actualVideoFileName
+            _currentVideoFileName.value = videoFileName
             _playbackState.value = PlaybackState.LOADING
             _errorMessage.value = null
             vrLaunchTimeMs = System.currentTimeMillis()
@@ -232,7 +182,7 @@ class PlaybackManager(
             attachListener(it)
         }
 
-        val preparedSubtitles = SubtitleResolver.preparePlayback(actualVideoFileName, subtitlePreferences, videoDir)
+        val preparedSubtitles = SubtitleResolver.preparePlayback(videoFileName, subtitlePreferences, videoDir)
 
         // Configure and start
         exo.repeatMode = Player.REPEAT_MODE_OFF
@@ -242,7 +192,7 @@ class PlaybackManager(
         exo.prepare()
 
         _currentExperienceId.value = experienceId
-        _currentVideoFileName.value = actualVideoFileName
+        _currentVideoFileName.value = videoFileName
         _playbackState.value = PlaybackState.LOADING
         _errorMessage.value = null
 
@@ -255,8 +205,8 @@ class PlaybackManager(
     ): List<String> {
         val queue = mutableListOf<String>()
         introVideoFileNames.forEach { introVideoFileName ->
-            val introVideoFile = MediaFiles.resolve(videoDir, introVideoFileName) ?: return@forEach
-            if (!introVideoFile.isFile) {
+            val introVideoFile = File(videoDir, introVideoFileName)
+            if (!introVideoFile.exists()) {
                 Log.w(TAG, "Intro video missing, skipping before immersive launch: ${introVideoFile.absolutePath}")
                 return@forEach
             }
@@ -266,74 +216,15 @@ class PlaybackManager(
         return queue
     }
 
-    private fun rejectMediaName(): Boolean {
-        Log.w(TAG, "Rejected media path: commands must use a file name inside the media directory")
-        _errorMessage.value = "Invalid media file name"
-        _playbackState.value = PlaybackState.ERROR
-        return false
-    }
-
-    /**
-     * Single-process path: hand the (already validated) queue to the in-process host.
-     * Every format — flat or immersive — is rendered by the host's Spatial SDK panel,
-     * so no embedded ExoPlayer, immersive Intent, or bridge file is involved.
-     */
-    private fun playViaSurfaceProvider(
-        provider: PlaybackSurfaceProvider,
-        actualVideoFileName: String,
-        experienceId: String,
-        subtitlePreferences: SubtitlePreferences,
-        introVideoFileNames: List<String>,
-    ): Boolean {
-        val queue = buildImmersiveQueue(actualVideoFileName, introVideoFileNames)
-        val firstVideoFileName = queue.firstOrNull() ?: actualVideoFileName
-        val firstFile = MediaFiles.resolve(videoDir, firstVideoFileName) ?: return rejectMediaName()
-        val firstFormat = videoFormatResolver.resolve(firstFile).format
-        Log.i(
-            TAG,
-            "Delegating playback to in-process host first=$firstVideoFileName main=$actualVideoFileName queue=$queue with $firstFormat",
-        )
-
-        wakeForPlaybackLaunch()
-        isUsingSurfaceProvider = true
-        isLaunchingImmersive = false
-        HeartbeatService.immersiveLaunchInProgress = false
-        _currentExperienceId.value = experienceId
-        _currentVideoFileName.value = actualVideoFileName
-        _playbackState.value = PlaybackState.LOADING
-        _errorMessage.value = null
-        vrLaunchTimeMs = System.currentTimeMillis()
-
-        val started = runCatching {
-            provider.startPlayback(
-                videoFileName = firstVideoFileName,
-                experienceId = experienceId,
-                format = firstFormat,
-                subtitlePreferences = subtitlePreferences,
-                introVideoFileNames = queue.drop(1),
-            )
-        }
-        started.onFailure { error ->
-            Log.e(TAG, "In-process playback host failed to start $firstVideoFileName", error)
-            reportError(error.message ?: "Playback host failed to start")
-        }
-        return started.isSuccess
-    }
-
     /** Stop playback and return to idle (§3 "stop" command). */
     fun stop() {
         Log.i(TAG, "stop()")
         isLaunchingImmersive = false  // clear flag — VR activity is done or stopping
-        if (isUsingSurfaceProvider) {
-            // Single-process host: stop in-process, never touch the cross-process bridge.
-            isUsingSurfaceProvider = false
-            runCatching { surfaceProvider?.stopPlayback() }
-                .onFailure { Log.w(TAG, "In-process playback host failed to stop", it) }
-        } else if (_videoFormat.value.usesImmersiveActivity) {
-            // For 360° videos, send stop command via cross-process bridge.
-            // Do NOT call VrPlaybackBridge.clear() here — the command file must stay
-            // until the VR process's positionUpdater reads it (up to 500ms poll interval).
-            // The VR activity clears the bridge in its own onDestroy().
+        // For 360° videos, send stop command via cross-process bridge.
+        // Do NOT call VrPlaybackBridge.clear() here — the command file must stay
+        // until the VR process's positionUpdater reads it (up to 500ms poll interval).
+        // The VR activity clears the bridge in its own onDestroy().
+        if (_videoFormat.value.usesImmersiveActivity) {
             VrPlaybackBridge.writeCommand(appContext, "stop")
         }
         stopInternal()
@@ -352,13 +243,6 @@ class PlaybackManager(
 
     /** Pause the current video (§3 "pause" command). */
     fun pause(): Boolean {
-        if (isUsingSurfaceProvider) {
-            if (_playbackState.value != PlaybackState.PLAYING) return false
-            val paused = surfaceProvider?.pausePlayback() == true
-            if (paused) _playbackState.value = PlaybackState.PAUSED
-            return paused
-        }
-
         // For 360° videos, send pause command via cross-process bridge
         if (_videoFormat.value.usesImmersiveActivity) {
             if (_playbackState.value != PlaybackState.PLAYING) return false
@@ -374,48 +258,8 @@ class PlaybackManager(
         return true
     }
 
-    /** Resume the current video (§3 "resume" command). */
-    fun resume(): Boolean {
-        if (isUsingSurfaceProvider) {
-            if (_playbackState.value != PlaybackState.PAUSED) return false
-            val resumed = surfaceProvider?.resumePlayback() == true
-            if (resumed) _playbackState.value = PlaybackState.PLAYING
-            return resumed
-        }
-
-        if (_videoFormat.value.usesImmersiveActivity) {
-            if (_playbackState.value != PlaybackState.PAUSED) return false
-            VrPlaybackBridge.writeCommand(appContext, "resume")
-            return true
-        }
-
-        val exo = player ?: return false
-        if (_playbackState.value != PlaybackState.PAUSED) return false
-        exo.play()
-        _playbackState.value = PlaybackState.PLAYING
-        return true
-    }
-
-    /** Set audio volume (§3 "set_volume" command, level in 0.0..1.0). */
-    fun setVolume(level: Float): Boolean {
-        val clamped = level.coerceIn(0f, 1f)
-        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val target = (clamped * maxVol).toInt()
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        Log.i(TAG, "setVolume level=$clamped target=$target/$maxVol")
-        // The in-process host shares this AudioManager stream, so no bridge command is needed.
-        if (!isUsingSurfaceProvider && _videoFormat.value.usesImmersiveActivity) {
-            VrPlaybackBridge.writeCommand(appContext, "volume:$clamped")
-        }
-        return true
-    }
-
     /** Update position — called periodically by the heartbeat or a ticker. */
     override fun updatePosition() {
-        // Single-process host pushes position/state via updateFromUnifiedActivity().
-        if (isUsingSurfaceProvider) return
-
         // For 360° videos, read position and state from the cross-process bridge file
         if (_videoFormat.value.usesImmersiveActivity) {
             val bridgeData = VrPlaybackBridge.readPosition(appContext)
@@ -458,48 +302,10 @@ class PlaybackManager(
 
     /** Release the player entirely (call on app shutdown). */
     fun release() {
-        if (isUsingSurfaceProvider) {
-            isUsingSurfaceProvider = false
-            runCatching { surfaceProvider?.stopPlayback() }
-        }
         player?.release()
         player = null
         currentSubtitlePreferences = SubtitlePreferences()
         _playbackState.value = PlaybackState.IDLE
-    }
-
-    // ── Single-process host callbacks ───────────────────────
-
-    /**
-     * Called by the in-process host (UnifiedActivity) to push playback progress and state.
-     * Replaces VrPlaybackBridge file polling when [surfaceProvider] is in use.
-     */
-    fun updateFromUnifiedActivity(
-        positionSec: Int,
-        durationSec: Int,
-        state: PlaybackState,
-        experienceId: String?,
-        videoFileName: String?,
-    ) {
-        if (!isUsingSurfaceProvider) {
-            Log.d(TAG, "Ignoring host state update ($state) — no in-process playback active")
-            return
-        }
-        _positionSeconds.value = positionSec.coerceAtLeast(0)
-        _durationSeconds.value = durationSec.coerceAtLeast(0)
-        if (_playbackState.value != state) {
-            Log.i(TAG, "State update from in-process host: ${_playbackState.value} -> $state")
-            _playbackState.value = state
-        }
-        if (experienceId != null) _currentExperienceId.value = experienceId
-        if (videoFileName != null) _currentVideoFileName.value = videoFileName
-    }
-
-    /** Called by the in-process host when ExoPlayer reports an unrecoverable error. */
-    fun reportError(message: String) {
-        Log.e(TAG, "Playback error reported by host: $message")
-        _errorMessage.value = message
-        _playbackState.value = PlaybackState.ERROR
     }
 
     // ── Internal ────────────────────────────────────────────
@@ -512,15 +318,6 @@ class PlaybackManager(
     }
 
     private fun stopForReplacement(): Boolean {
-        if (isUsingSurfaceProvider) {
-            isUsingSurfaceProvider = false
-            runCatching { surfaceProvider?.stopPlayback() }
-                .onFailure { Log.w(TAG, "In-process playback host failed to stop for replacement", it) }
-            stopInternal()
-            isLaunchingImmersive = false
-            HeartbeatService.immersiveLaunchInProgress = false
-            return false
-        }
         val wasImmersive = _videoFormat.value.usesImmersiveActivity
         if (_videoFormat.value.usesImmersiveActivity) {
             VrPlaybackBridge.writeCommand(appContext, "stop")

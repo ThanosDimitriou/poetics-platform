@@ -4,7 +4,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
 import { useSharedRealtimeChannel } from '@/hooks/useSharedRealtimeChannel';
 import { useOrganizationId } from '@/hooks/useOrganization';
-import { validateEventTimeZone } from '@/lib/eventTimeZone';
 
 export function getComputedStatus(event: { event_date: string; status: string }): 'upcoming' | 'active' | 'completed' | 'archived' {
   if (event.status === 'archived') return 'archived';
@@ -19,7 +18,6 @@ export function getComputedStatus(event: { event_date: string; status: string })
 export type BookingMode = 'timeslot' | 'waitlist';
 
 export interface TimeslotEvent {
-  time_zone: string | null;
   id: string;
   name: string;
   event_date: string;
@@ -48,7 +46,6 @@ export interface EventSeries {
 }
 
 export interface CreateSeriesInput {
-  time_zone: string | null;
   name: string;
   startDate: Date;
   endDate: Date;
@@ -64,7 +61,6 @@ export interface CreateSeriesInput {
 }
 
 export interface CreateEventInput {
-  time_zone: string | null;
   name: string;
   event_date: string;
   start_time: string;
@@ -160,8 +156,7 @@ export function useEvents() {
   }, [queryClient]);
 
   const createEvent = async (input: CreateEventInput): Promise<TimeslotEvent | null> => {
-    if (!organizationId) throw new Error('Select an organization before creating an event.');
-    const time_zone = validateEventTimeZone(input.time_zone);
+    
     await supabase
       .from('timeslot_events')
       .update({ is_active: false })
@@ -169,7 +164,7 @@ export function useEvents() {
     
     const { data, error } = await supabase
       .from('timeslot_events')
-      .insert({ ...input, time_zone, is_active: true, status: 'upcoming', organization_id: organizationId })
+      .insert({ ...input, is_active: true, status: 'upcoming', organization_id: organizationId })
       .select()
       .single();
 
@@ -183,12 +178,9 @@ export function useEvents() {
   };
 
   const updateEvent = async (id: string, updates: Partial<CreateEventInput & { status: string }>): Promise<void> => {
-    if (!organizationId) throw new Error('Select an organization before editing an event.');
-    const validated = updates.time_zone === undefined ? updates : { ...updates, time_zone: validateEventTimeZone(updates.time_zone) };
     const { error } = await supabase
       .from('timeslot_events')
-      .update(validated)
-      .eq('organization_id', organizationId)
+      .update(updates)
       .eq('id', id);
 
     if (error) {
@@ -199,12 +191,10 @@ export function useEvents() {
   };
 
   const deleteEvent = async (id: string): Promise<void> => {
-    if (!organizationId) throw new Error('Select an organization before deleting an event.');
     const { error } = await supabase
       .from('timeslot_events')
       .delete()
-      .eq('id', id)
-      .eq('organization_id', organizationId);
+      .eq('id', id);
 
     if (error) {
       console.error('Error deleting event:', error);
@@ -244,7 +234,6 @@ export function useEvents() {
       event_date: newDate,
       start_time: sourceEvent.start_time,
       end_time: sourceEvent.end_time,
-      time_zone: sourceEvent.time_zone ?? null,
       slot_duration_minutes: sourceEvent.slot_duration_minutes,
       default_ticket_price: sourceEvent.default_ticket_price,
       kiosk_mode: sourceEvent.kiosk_mode,
@@ -258,7 +247,6 @@ export function useEvents() {
       event_date: today,
       start_time: '18:00',
       end_time: '23:00',
-      time_zone: null,
       slot_duration_minutes: 30,
       default_ticket_price: 0,
     });
@@ -322,8 +310,6 @@ export function useEvents() {
   };
 
   const createEventSeries = async (input: CreateSeriesInput): Promise<TimeslotEvent[] | null> => {
-    if (!organizationId) throw new Error('Select an organization before creating a series.');
-    const time_zone = validateEventTimeZone(input.time_zone);
     const seriesId = crypto.randomUUID();
     
     const dates: Date[] = [];
@@ -346,7 +332,6 @@ export function useEvents() {
       event_date: format(date, 'yyyy-MM-dd'),
       start_time: input.start_time,
       end_time: input.end_time,
-      time_zone,
       slot_duration_minutes: input.slot_duration_minutes,
       default_ticket_price: input.default_ticket_price,
       booking_mode: input.booking_mode || 'timeslot',
@@ -375,17 +360,6 @@ export function useEvents() {
     return data as TimeslotEvent[];
   };
 
-  const updateSeriesTimeZone = async (seriesId: string, value: string): Promise<void> => {
-    if (!organizationId) throw new Error('Select an organization before editing a series.');
-    const time_zone = validateEventTimeZone(value);
-    const { error } = await supabase.from('timeslot_events')
-      .update({ time_zone })
-      .eq('organization_id', organizationId)
-      .eq('series_id', seriesId);
-    if (error) throw error;
-    invalidate();
-  };
-
   return {
     events,
     activeEvent,
@@ -397,7 +371,6 @@ export function useEvents() {
     cloneEvent,
     createTodayEvent,
     createEventSeries,
-    updateSeriesTimeZone,
     renameEventSeries,
     eventDates,
     series,

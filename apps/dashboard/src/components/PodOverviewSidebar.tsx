@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import {
   PanelRight, PanelRightClose, Battery, BatteryCharging, Thermometer,
-  Wifi, WifiOff, Square, RotateCw, Pause, Play,
+  Wifi, WifiOff, Square, RotateCw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Pod } from '@/types/pod';
@@ -12,7 +12,6 @@ import { useExperiences } from '@/hooks/useExperiences';
 import { usePodPlayback } from '@/hooks/usePodPlayback';
 import { enqueueDeviceCommandForPod, DeviceCommand } from '@/lib/deviceCommands';
 import { useToast } from '@/hooks/use-toast';
-import { useOrganizationId } from '@/hooks/useOrganization';
 
 interface PodOverviewSidebarProps {
   pods: Pod[];
@@ -44,7 +43,6 @@ function PodControlCard({
   onClearPod?: (podId: string) => void;
 }) {
   const { toast } = useToast();
-  const organizationId = useOrganizationId();
 
   const isOnline = info?.isOnline ?? false;
   const telemetry = info?.telemetry ?? null;
@@ -66,16 +64,10 @@ function PodControlCard({
   const progress = playback?.progress ?? 0;
   const remaining = playback?.remainingSeconds ?? 0;
 
-  const sendCommand = async (command: DeviceCommand, payload: Record<string, unknown> = {}) => {
+  const sendCommand = (command: DeviceCommand, payload: Record<string, unknown> = {}) => {
     if (!info) return;
-    try {
-      const delivery = await enqueueDeviceCommandForPod(pod.id, command, payload, operatorName, organizationId);
-      toast({ title: pod.name, description: delivery.status === 'queued'
-        ? `“${command}” queued. Awaiting headset confirmation.`
-        : 'No headset paired; no command was sent.' });
-    } catch (error) {
-      toast({ title: 'Command could not be queued', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
-    }
+    void enqueueDeviceCommandForPod(pod.id, command, payload, operatorName);
+    toast({ title: `${pod.name}`, description: `Sent “${command}” to headset` });
   };
 
   // Label shown to operators — surface a stalled headset instead of a false "playing".
@@ -170,34 +162,17 @@ function PodControlCard({
           )}
 
           {/* Control center */}
-          <div className="mt-2.5 flex items-center gap-1">
-            {displayState === 'playing' ? (
-              <Button
-                variant="ghost" size="sm"
-                className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground flex-1"
-                onClick={() => sendCommand('pause')}
-              >
-                <Pause className="w-3 h-3 mr-1" /> Pause
-              </Button>
-            ) : displayState === 'paused' ? (
-              <Button
-                variant="ghost" size="sm"
-                className="h-7 px-2 text-[10px] text-emerald-500 hover:text-emerald-400 flex-1"
-                onClick={() => sendCommand('resume')}
-              >
-                <Play className="w-3 h-3 mr-1" /> Resume
-              </Button>
-            ) : null}
+          <div className="mt-2.5 grid grid-cols-2 gap-1">
             <Button
               variant="ghost" size="sm"
-              className="h-7 px-2 text-[10px] text-muted-foreground hover:text-destructive flex-1"
+              className="h-7 text-[10px] text-muted-foreground hover:text-destructive"
               onClick={() => (onClearPod ? onClearPod(pod.id) : sendCommand('stop'))}
             >
               <Square className="w-3 h-3 mr-1" /> Stop
             </Button>
             <Button
               variant="ghost" size="sm"
-              className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground flex-1"
+              className="h-7 text-[10px] text-muted-foreground hover:text-foreground"
               onClick={() => sendCommand('reboot')}
             >
               <RotateCw className="w-3 h-3 mr-1" /> Reboot

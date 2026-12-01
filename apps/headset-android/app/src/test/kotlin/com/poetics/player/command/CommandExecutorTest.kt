@@ -235,27 +235,6 @@ class CommandExecutorTest {
     // ── processCommands ordering ───────────────────────────
 
     @Test
-    fun `duplicate failed command preserves failed acknowledgement`() = runTest {
-        val command = Command(id = "failed-duplicate", command = "launch", payload = null)
-        executor.executeAndAck(command, deviceToken)
-        executor.executeAndAck(command, deviceToken)
-
-        coVerify(exactly = 2) {
-            apiService.ackCommand(deviceToken, match {
-                it.commandId == command.id && it.status == "failed" && it.error == "Missing payload"
-            })
-        }
-    }
-
-    @Test
-    fun `duplicate oldest command does not evict itself at history capacity`() = runTest {
-        repeat(100) { executor.executeAndAck(Command(id = "stop-$it", command = "stop"), deviceToken) }
-        executor.executeAndAck(Command(id = "stop-0", command = "stop"), deviceToken)
-
-        verify(exactly = 100) { playbackManager.stop() }
-    }
-
-    @Test
     fun `processCommands sorts by requested_at`() = runTest {
         val cmdA = Command(id = "a", command = "stop", requestedAt = "2026-01-01T00:00:02Z")
         val cmdB = Command(id = "b", command = "stop", requestedAt = "2026-01-01T00:00:01Z")

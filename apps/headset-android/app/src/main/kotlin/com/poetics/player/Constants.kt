@@ -7,9 +7,12 @@ package com.poetics.player
 object Constants {
 
     // ── Supabase ────────────────────────────────────────────
-    const val SUPABASE_URL = BuildConfig.SUPABASE_URL
+    const val SUPABASE_URL = "https://dwgifesmojknuwjgdxgc.supabase.co"
 
-    const val SUPABASE_ANON_KEY = BuildConfig.SUPABASE_ANON_KEY
+    const val SUPABASE_ANON_KEY =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
+        "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR3Z2lmZXNtb2prbnV3amdkeGdjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2ODk1MzAsImV4cCI6MjA5NzI2NTUzMH0." +
+        "PxbofTfAAk3j9e80_w4NZ6grzgQGm75T2ShsN7ESXu0"
 
     // ── Edge Function URLs ──────────────────────────────────
     const val HEARTBEAT_URL = "$SUPABASE_URL/functions/v1/device-heartbeat"

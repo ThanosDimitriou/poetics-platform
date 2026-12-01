@@ -2,7 +2,10 @@ package com.poetics.player.realtime
 
 import android.content.Context
 import android.util.Log
+import com.poetics.player.Constants
+import com.poetics.player.command.CommandExecutor
 import com.poetics.player.data.SecureStorage
+import com.poetics.player.network.ApiService
 import com.poetics.player.playback.PlaybackManager
 import com.poetics.player.playback.PlaybackState
 import com.poetics.player.service.HeartbeatService
@@ -24,19 +27,21 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Manages the Supabase Realtime control channel for command hints and presence.
- * Device telemetry is sent only by the authenticated heartbeat service: devices
- * have read/presence rights, but no broadcast INSERT rights on this topic.
+ * Manages the Supabase Realtime channel for instant command delivery,
+ * presence tracking, and broadcast telemetry.
  *
  * This is the "fast path" layer (headset-realtime-spec.md). It never replaces
  * heartbeat polling — if Realtime is unavailable, everything works via the
@@ -46,13 +51,14 @@ import java.time.format.DateTimeFormatter
  *
  * Events:
  *   - Presence: track device_id, pod_id, playback_state, battery_percent
- *   - Telemetry: authenticated HTTP heartbeat, never control-topic broadcast
- *   - Broadcast down (command): untrusted wake-up hint for authenticated durable polling
+ *   - Broadcast up (telemetry): push every 1s while playing, on state change otherwise
+ *   - Broadcast down (command): instant command delivery, filtered by device_id
  */
 class RealtimeManager(
     private val secureStorage: SecureStorageReader,
     private val playbackManager: PlaybackStateSource,
-    private val requestCommandPoll: () -> Unit,
+    private val commandExecutor: CommandExecutor,
+    private val apiService: ApiService,
     private val batteryInfoProvider: BatteryInfoProvider,
     private val channelProvider: RealtimeChannelProvider,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
@@ -64,20 +70,32 @@ class RealtimeManager(
         context: Context,
         secureStorage: SecureStorage,
         playbackManager: PlaybackManager,
+        commandExecutor: CommandExecutor,
+        apiService: ApiService,
     ) : this(
         secureStorage = secureStorage as SecureStorageReader,
         playbackManager = playbackManager as PlaybackStateSource,
-        requestCommandPoll = HeartbeatService::requestCommandPoll,
+        commandExecutor = commandExecutor,
+        apiService = apiService,
         batteryInfoProvider = AndroidBatteryInfoProvider(context),
         channelProvider = SupabaseChannelProvider(),
     )
 
     private var channel: ChannelHandle? = null
+    private var telemetryTickerJob: Job? = null
+    private var telemetryStateJob: Job? = null
     private var commandJob: Job? = null
     private var presenceJob: Job? = null
 
     /** Guards connect() against concurrent invocations (e.g. screen-on + heartbeat firing simultaneously). */
     private val connectMutex = Mutex()
+
+    /**
+     * Dedicated scope for command ack HTTP calls — completely independent of [scope]
+     * so that Ktor's attachToUserJob cannot latch onto any cancellable parent and kill
+     * an in-flight ack when HeartbeatService restarts its loop.
+     */
+    private val ackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // Reconnect backoff state — reset on successful connect.
     private val _connectAttempts = MutableStateFlow(0)
@@ -204,9 +222,12 @@ class RealtimeManager(
                 // ── Step 6: Track presence ───────────────────────
                 trackPresenceWithRetry(ch)
 
-                // Device broadcast writes are intentionally not allowed on this
-                // control topic. Heartbeat remains the telemetry authority.
+                // ── Step 7: Send initial telemetry ───────────────
+                broadcastTelemetry(ch, source = "initial_connect")
+
+                // ── Step 8: Start auto-presence + telemetry ──────
                 startPresenceAutoUpdate(ch)
+                startTelemetryBroadcast(ch)
 
                 _connectAttempts.value = 0
                 _connectionState.value = ConnectionState.CONNECTED
@@ -253,6 +274,8 @@ class RealtimeManager(
      * Untracking presence happens implicitly when the channel is unsubscribed.
      */
     suspend fun disconnect() {
+        telemetryTickerJob?.cancel()
+        telemetryStateJob?.cancel()
         commandJob?.cancel()
         presenceJob?.cancel()
         val staleChannel = channel
@@ -308,6 +331,7 @@ class RealtimeManager(
             disconnect()
         }
         scope.cancel()
+        ackScope.cancel()
     }
 
     // ── Broadcast down: commands ─────────────────────────────
@@ -316,10 +340,23 @@ class RealtimeManager(
         val devId = deviceId ?: return
         commandJob = ch.commandFlow(devId)
             .onEach { broadcastCmd ->
-                if (broadcastCmd.deviceId != devId) return@onEach
-                // Channel membership is not command authorization. Do not pass
-                // any broadcast ID, command, or payload into an execution/ack API.
-                requestCommandPoll()
+                Log.i(TAG, "Realtime command: ${broadcastCmd.command} (${broadcastCmd.id})")
+                val token = secureStorage.getDeviceToken() ?: return@onEach
+
+                // Convert BroadcastCommand to the standard Command model
+                val command = com.poetics.player.network.models.Command(
+                    id          = broadcastCmd.id,
+                    command     = broadcastCmd.command,
+                    payload     = broadcastCmd.payload,
+                    requestedAt = null,
+                )
+
+                // Fire the ack in a fully independent scope so Ktor's attachToUserJob
+                // cannot attach to any cancellable parent (HeartbeatService restart,
+                // command flow teardown, etc.).
+                ackScope.launch {
+                    commandExecutor.executeAndAck(command, token)
+                }
             }
             .launchIn(scope)
     }
@@ -396,6 +433,109 @@ class RealtimeManager(
                 }
             }
             .launchIn(scope)
+    }
+
+    // ── Broadcast up: telemetry ─────────────────────────────
+
+    /**
+     * Start telemetry broadcasting per §5:
+     *   - Push every 1s while playing (ticker coroutine)
+     *   - Push immediately on state change when not playing (reactive coroutine)
+     */
+    private fun startTelemetryBroadcast(ch: ChannelHandle) {
+        // Ticker: runs every 1s while playing, pauses otherwise
+        telemetryTickerJob = scope.launch {
+            while (isActive) {
+                try {
+                    val currentChannel = channel
+                    val state = playbackManager.playbackState.value
+                    if (state == PlaybackState.PLAYING) {
+                        if (currentChannel != null) {
+                            broadcastTelemetry(currentChannel)
+                        } else {
+                            Log.w(TAG, "Telemetry ticker: no live channel, skipping")
+                        }
+                        delay(Constants.TELEMETRY_BROADCAST_MS)
+                    } else {
+                        delay(Constants.TELEMETRY_BROADCAST_MS)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Telemetry ticker failed: ${e.message}")
+                    delay(Constants.HEARTBEAT_INTERVAL_MS)
+                }
+            }
+        }
+
+        // Reactive: push immediately on every state change
+        telemetryStateJob = playbackManager.playbackState
+            .onEach {
+                val currentChannel = channel
+                if (currentChannel == null) {
+                    Log.w(TAG, "Telemetry state-change: no live channel, skipping")
+                    return@onEach
+                }
+                try {
+                    broadcastTelemetry(currentChannel)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Telemetry state-change broadcast failed: ${e.message}")
+                }
+            }
+            .launchIn(scope)
+    }
+
+    /**
+     * Build and send a single telemetry broadcast with the full payload from §5.
+     */
+    private suspend fun broadcastTelemetry(ch: ChannelHandle, source: String = "state_change") {
+        val currentDeviceId = deviceId ?: run {
+            Log.w(TAG, "broadcastTelemetry() — missing deviceId, skipping")
+            return
+        }
+        // Refresh position from the VR bridge (or ExoPlayer) before reading.
+        // Without this, positionSeconds only updates on the 5s heartbeat tick,
+        // causing the dashboard timeline to appear stuck between heartbeats.
+        refreshPlaybackPosition()
+
+        val state = playbackManager.playbackState.value
+        val battery = getBatteryInfo()
+        val subtitleTracks = playbackManager.reportableSubtitleTracks()
+
+        val payload = buildJsonObject {
+            put("device_id", currentDeviceId)
+            podId?.let { put("pod_id", it) }
+            put("playback_state", state.wireValue)
+            if (state.isPlaybackActive()) {
+                put("playback_position_seconds", playbackManager.positionSeconds.value)
+                put("playback_duration_seconds", playbackManager.durationSeconds.value)
+                playbackManager.currentExperienceId.value?.let { put("current_experience_id", it) }
+            }
+            battery.percent?.let { put("battery_percent", it) }
+            battery.isCharging?.let { put("is_charging", it) }
+            battery.temperatureCelsius?.let { put("temperature_celsius", it) }
+            put("subtitle_tracks", buildJsonArray {
+                subtitleTracks.forEach { add(JsonPrimitive(it)) }
+            })
+            put("heartbeat_at", nowIso())
+        }
+
+        Log.d(
+            TAG,
+            "broadcastTelemetry: state=${state.wireValue}, " +
+                "pos=${playbackManager.positionSeconds.value}s, " +
+                "dur=${playbackManager.durationSeconds.value}s, " +
+                "experience=${playbackManager.currentExperienceId.value ?: "null"}",
+        )
+        ch.broadcast(event = "telemetry", payload)
+        Log.i(TAG, "[RT] telemetry send result: ok source=$source state=${state.wireValue}")
+        Log.d(TAG, "broadcastTelemetry: sent ✓")
+    }
+
+    private suspend fun refreshPlaybackPosition() {
+        try {
+            withContext(Dispatchers.Main) { playbackManager.updatePosition() }
+        } catch (_: IllegalStateException) {
+            playbackManager.updatePosition()
+        }
     }
 
     // ── Helpers ──────────────────────────────────────────────

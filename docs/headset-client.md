@@ -2,9 +2,7 @@
 
 The headset is a durable device client with two delivery paths.
 
-- Pairing starts with a server-generated, eight-character uppercase hexadecimal
-  code and device metadata. Codes expire after ten minutes and are atomically
-  claimed; the public endpoint enforces an attempt budget.
+- Pairing starts with a 6-digit pair code and device metadata.
 - `pair-device` returns `device_id`, `organization_id`, nullable `pod_id`, a long-lived `device_token`, and nullable Realtime session data.
 - `device_token` is the durable machine credential for heartbeat and command ack.
 - Realtime session tokens are optional. If they are unavailable, the headset still works through heartbeat polling.
@@ -19,13 +17,10 @@ The headset is a durable device client with two delivery paths.
 ## Command ack
 
 - Commands are durable rows in `pod_device_commands`.
-- Realtime broadcasts are polling hints, never executable payloads. The headset
-  executes only device/organization-scoped commands returned by its authenticated
-  heartbeat. Multiple notifications can refer to the same durable command.
+- The headset can receive the same command through heartbeat polling and Realtime broadcast.
 - The headset must dedupe by `command_id` before executing.
 - `device-ack-command` accepts either `status` or legacy `result`, but only `ack` and `failed` are valid values.
-- Ack updates are tenant-scoped and compare-and-set; a duplicate cannot overwrite
-  a prior terminal failure with success.
+- Ack updates must be idempotent.
 
 ## Kiosk and expiry
 

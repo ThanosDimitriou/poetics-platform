@@ -45,16 +45,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poetics.player.R
-import com.poetics.player.ui.PairingCode
 import com.poetics.player.ui.theme.PoeticsColors
 
 /**
- * Pairing screen — shows the Poetics logo and an 8-character hexadecimal code input.
+ * Pairing screen — shows the Poetics logo and a 6-digit code input.
  * Dark-first UI following Poetics Pods visual language (§6.2).
  */
 @Composable
@@ -100,7 +98,7 @@ fun PairingScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Enter the 8-character code shown on the operator dashboard",
+                text = "Enter the 6-digit code shown on the operator dashboard",
                 style = MaterialTheme.typography.bodyMedium,
                 color = PoeticsColors.TextSecondary,
                 textAlign = TextAlign.Center,
@@ -108,12 +106,12 @@ fun PairingScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // ── Code input (8 boxes, grouped 4 + 4) ──────────
+            // ── Code input (6 boxes) ────────────────────────
             Row(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (i in 0 until PairingCode.LENGTH) {
+                for (i in 0 until 6) {
                     val char = code.getOrNull(i)?.toString() ?: ""
                     val isFocused = i == code.length
 
@@ -140,8 +138,8 @@ fun PairingScreen(
                         )
                     }
 
-                    if (i < PairingCode.LENGTH - 1) {
-                        Spacer(modifier = Modifier.width(if (i == 3) 16.dp else 8.dp))
+                    if (i < 5) {
+                        Spacer(modifier = Modifier.width(if (i == 2) 16.dp else 8.dp))
                     }
                 }
             }
@@ -150,20 +148,19 @@ fun PairingScreen(
             BasicTextField(
                 value = code,
                 onValueChange = { newValue ->
-                    val filtered = PairingCode.normalizeInput(newValue)
+                    val filtered = newValue.filter { it.isDigit() }.take(6)
                     code = filtered
-                    if (PairingCode.isValid(filtered) && !isPairing) {
+                    if (filtered.length == 6) {
                         onPair(filtered)
                     }
                 },
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Ascii,
-                    capitalization = KeyboardCapitalization.Characters,
+                    keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        if (PairingCode.isValid(code) && !isPairing) onPair(code)
+                        if (code.length == 6) onPair(code)
                     }
                 ),
                 textStyle = TextStyle(color = PoeticsColors.Transparent),
@@ -177,8 +174,8 @@ fun PairingScreen(
 
             // ── Pair button ─────────────────────────────────
             Button(
-                onClick = { if (PairingCode.isValid(code)) onPair(code) },
-                enabled = PairingCode.isValid(code) && !isPairing,
+                onClick = { if (code.length == 6) onPair(code) },
+                enabled = code.length == 6 && !isPairing,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PoeticsColors.Cobalt,
                     contentColor = PoeticsColors.Background,

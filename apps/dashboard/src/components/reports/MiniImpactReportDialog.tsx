@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { Loader2, FileDown } from 'lucide-react';
+import html2pdf from 'html2pdf.js';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -279,7 +280,6 @@ export function MiniImpactReportDialog({ open, onOpenChange, selectedEvents, eve
 
       // 210mm @ 96dpi ≈ 794px — give html2canvas an explicit window width so
       // mm-based widths inside the report resolve correctly even off-screen.
-      const { default: html2pdf } = await import('html2pdf.js');
       await html2pdf()
         .set({
           margin: 0,

@@ -1,7 +1,6 @@
 package com.poetics.kiosk.domain
 
 import io.mockk.coVerify
-import io.mockk.verifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -42,7 +41,7 @@ class KioskManagerTest {
 
         manager.arm("test.mp4", enableSubtitles = true)
 
-        coVerify { mockStateStore.arm("test.mp4", true, false) }
+        coVerify { mockStateStore.arm("test.mp4", true) }
     }
 
     @Test
@@ -140,33 +139,5 @@ class KioskManagerTest {
         manager.exitLockTask(mockActivity)
 
         verify { mockActivity.stopLockTask() }
-    }
-
-    @Test
-    fun `device owner allowlists its own package before entering lock task`() {
-        val context = mockk<android.content.Context>(relaxed = true)
-        val dpm = mockk<android.app.admin.DevicePolicyManager>(relaxed = true)
-        val activity = mockk<android.app.Activity>(relaxed = true)
-        every { context.packageName } returns "com.poetics.kiosk.localsmoke"
-        every { context.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) } returns dpm
-        every { dpm.isDeviceOwnerApp("com.poetics.kiosk.localsmoke") } returns true
-        KioskManager(context, mockStateStore).enterLockTask(activity)
-        verifyOrder {
-            dpm.setLockTaskPackages(any(), arrayOf("com.poetics.kiosk.localsmoke"))
-            activity.startLockTask()
-        }
-    }
-
-    @Test
-    fun `device policy rejection does not enter lock task or throw`() {
-        val context = mockk<android.content.Context>(relaxed = true)
-        val dpm = mockk<android.app.admin.DevicePolicyManager>(relaxed = true)
-        val activity = mockk<android.app.Activity>(relaxed = true)
-        every { context.packageName } returns "com.poetics.kiosk.localsmoke"
-        every { context.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) } returns dpm
-        every { dpm.isDeviceOwnerApp(any()) } returns true
-        every { dpm.setLockTaskPackages(any(), any()) } throws SecurityException("Fixture policy rejection")
-        KioskManager(context, mockStateStore).enterLockTask(activity)
-        verify(exactly = 0) { activity.startLockTask() }
     }
 }

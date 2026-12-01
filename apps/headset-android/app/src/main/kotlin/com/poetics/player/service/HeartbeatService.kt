@@ -29,7 +29,6 @@ import com.poetics.player.playback.PlaybackState
 import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.realtime.RealtimeManager
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -65,8 +64,6 @@ class HeartbeatService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var heartbeatJob: Job? = null
     private var connectionHeartbeatJob: Job? = null
-    private val commandPollSignal = CommandPollSignal()
-    private val unauthorizedPolicy = UnauthorizedHeartbeatPolicy()
 
     companion object { // keep a weak ref so onAppResume can restart the loop
         private var heartbeatJobRef: Job? = null
@@ -79,11 +76,6 @@ class HeartbeatService : Service() {
         private const val ACTION_HEADSET_WAKE = "com.poetics.player.action.HEADSET_WAKE"
         private const val ACTION_APP_VISIBLE = "com.poetics.player.action.APP_VISIBLE"
         private const val ACTION_APP_HIDDEN = "com.poetics.player.action.APP_HIDDEN"
-
-        /** Realtime may request a poll; it cannot supply executable command data. */
-        fun requestCommandPoll() {
-            heartbeatServiceRef?.commandPollSignal?.request()
-        }
 
         // Singletons set by MainActivity before starting the service
         var playbackManager: PlaybackManager? = null
@@ -178,17 +170,14 @@ class HeartbeatService : Service() {
          */
         fun onAppResume() {
             Log.i(TAG, "App resumed (headset wake) — resuming heartbeat")
-            val wasSleeping = !screenOn
-            if (wasSleeping) {
+            if (!screenOn) {
                 kioskReplayPending = true
             }
             screenOn = true
             heartbeatServiceRef?.startHeartbeatLoop()
             heartbeatServiceRef?.pushIdleLobbyStatus()
-            if (wasSleeping) {
-                CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
-                    realtimeManager?.onScreenOn()
-                }
+            CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                realtimeManager?.onScreenOn()
             }
         }
 
@@ -206,17 +195,9 @@ class HeartbeatService : Service() {
             heartbeatServiceRef?.pushIdleLobbyStatus()
         }
 
-        /**
-         * Fully qualified class name of the activity that currently hosts the headset UI.
-         * MainActivity by default; UnifiedActivity registers itself while it is alive so
-         * wake/unpair front-bringing does not resurrect the legacy multi-activity flow.
-         */
-        @Volatile
-        var frontActivityClassName: String = "com.poetics.player.ui.MainActivity"
-
         fun bringMainActivityToFront(context: Context) {
             val intent = Intent().apply {
-                setClassName(context, frontActivityClassName)
+                setClassName(context, "com.poetics.player.ui.MainActivity")
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -449,21 +430,13 @@ class HeartbeatService : Service() {
 
                     updateIdleLobbyStatus()
 
-                    commandPollSignal.awaitNext(interval)
+                    delay(interval)
 
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: AuthException) {
-                    if (unauthorizedPolicy.recordUnauthorized()) {
-                        Log.e(TAG, "Three consecutive unauthorized heartbeat polls — returning to pairing")
-                        _authFailure.emit(Unit)
-                        secureStorage?.clearAll()
-                        break
-                    }
-                    Log.w(TAG, "Unauthorized heartbeat — preserving credentials and backing off")
-                    _lastHeartbeatError.value = "Authorization temporarily unavailable; retrying"
-                    delay(backoffMs)
-                    backoffMs = min(backoffMs * 2, Constants.HEARTBEAT_BACKOFF_MAX_MS)
+                    Log.e(TAG, "Auth failure — token revoked")
+                    _authFailure.emit(Unit)
+                    secureStorage?.clearAll()
+                    break  // stop heartbeating with revoked token
                 } catch (e: Exception) {
                     Log.w(TAG, "Heartbeat failed: ${e.message}")
                     _lastHeartbeatError.value = e.message
@@ -508,7 +481,7 @@ class HeartbeatService : Service() {
             subtitleTracks = subtitleTracks,
         )
 
-        return api.sendHeartbeat(deviceToken, request).also { unauthorizedPolicy.recordSuccess() }
+        return api.sendHeartbeat(deviceToken, request)
     }
 
     private fun pushIdleLobbyStatus() {
@@ -563,8 +536,6 @@ class HeartbeatService : Service() {
                         playbackManager?.updatePosition()
                     }
                     sendHeartbeat()
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Immediate heartbeat failed: ${e.message}")
                 }
@@ -583,8 +554,6 @@ class HeartbeatService : Service() {
                         playbackManager?.updatePosition()
                     }
                     sendHeartbeat()
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Immediate connection heartbeat failed: ${e.message}")
                 }

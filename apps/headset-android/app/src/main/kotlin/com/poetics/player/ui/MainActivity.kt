@@ -22,15 +22,11 @@ import com.poetics.player.playback.PlaybackState
 import com.poetics.player.playback.VideoType
 import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.service.HeartbeatService
-import com.poetics.player.Constants
-import com.poetics.player.BuildConfig
 import com.poetics.player.ui.screens.AdminPanel
 import com.poetics.player.ui.screens.IdleScreen
 import com.poetics.player.ui.screens.PairingScreen
 import com.poetics.player.ui.screens.PlaybackScreen
 import com.poetics.player.ui.theme.PoeticsTheme
-import java.io.File
-import org.json.JSONObject
 
 /**
  * Single activity for the Poetics VR Player.
@@ -47,7 +43,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        debugVideoLaunchPending = BuildConfig.ALLOW_ADB_PROVISIONING && intent?.hasExtra("test_video") == true
+        debugVideoLaunchPending = intent?.hasExtra("test_video") == true
         enableEdgeToEdge()
         hideSystemUI()
         keepScreenOn()
@@ -66,7 +62,7 @@ class MainActivity : ComponentActivity() {
                 val kioskConfig by vm.lastKiosk.collectAsState()
                 val realtimeState by vm.realtimeState.collectAsState()
                 val isPaired = deviceId != null
-                val hideIdleSurface = shouldHideIdleScreen(isPaired, showAdmin, playbackState, videoType)
+                val hideIdleSurface = shouldHideIdleScreen(isPaired, showAdmin, playbackState)
 
                 SideEffect {
                     updateIdleSurfaceVisibility(hideIdleSurface)
@@ -80,8 +76,8 @@ class MainActivity : ComponentActivity() {
                 HeartbeatService.realtimeManager = vm.realtimeManager
 
                 // Start heartbeat service once paired
-                LaunchedEffect(isPaired) {
-                    if (isPaired) startHeartbeatService()
+                if (screen != MainViewModel.Screen.PAIRING) {
+                    startHeartbeatService()
                 }
 
                 // Lock task during playback (kiosk lockdown §3.6)
@@ -134,7 +130,18 @@ class MainActivity : ComponentActivity() {
                 // Debug: handle test_video intent extras
                 // Usage: adb shell am start -n com.poetics.player/.ui.MainActivity --es test_video "test_360.mp4" --esa test_intro_videos "intro_360.mp4"
                 LaunchedEffect(Unit) {
-                    processIncomingIntent(intent, vm)
+                    intent?.getStringExtra("pair_code")?.let { pairCode ->
+                        vm.pair(pairCode)
+                        intent?.removeExtra("pair_code")
+                    }
+
+                    intent?.getStringExtra("test_video")?.let { fileName ->
+                        val introVideoFileNames = intent?.getStringArrayExtra("test_intro_videos")?.toList().orEmpty()
+                        vm.debugTestPlay(fileName, introVideoFileNames)
+                        intent?.removeExtra("test_video")
+                        intent?.removeExtra("test_intro_videos")
+                        debugVideoLaunchPending = false
+                    }
                 }
 
                 LaunchedEffect(screen, showAdmin, playbackState, podId, realtimeState, kioskConfig) {
@@ -169,7 +176,7 @@ class MainActivity : ComponentActivity() {
         adminVisible: Boolean,
         playbackState: PlaybackState,
     ) {
-        if (BuildConfig.ALLOW_ADB_PROVISIONING && (debugVideoLaunchPending || intent?.hasExtra("test_video") == true)) {
+        if (debugVideoLaunchPending || intent?.hasExtra("test_video") == true) {
             Log.i(TAG, "Suppressing idle lobby launch: debug video launch pending")
             return
         }
@@ -217,13 +224,8 @@ class MainActivity : ComponentActivity() {
         isPaired: Boolean,
         adminVisible: Boolean,
         playbackState: PlaybackState,
-        videoType: VideoType,
     ): Boolean {
-        if (adminVisible) return false
-        if (videoType.usesImmersiveActivity && (playbackState == PlaybackState.PLAYING || playbackState == PlaybackState.LOADING || playbackState == PlaybackState.PAUSED)) {
-            return true
-        }
-        if (!SpatialLobbyState.spatialLobbyEnabled || !isPaired || playbackState != PlaybackState.IDLE) {
+        if (!SpatialLobbyState.spatialLobbyEnabled || !isPaired || adminVisible || playbackState != PlaybackState.IDLE) {
             return false
         }
 
@@ -290,124 +292,6 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isFinishing && IdleLobbyBridge.isLobbyProcessRunning(this)) {
             Log.i(TAG, "Keeping MainActivity alive while spatial lobby owns idle")
-        }
-    }
-
-    override fun onNewIntent(newIntent: Intent) {
-        super.onNewIntent(newIntent)
-        intent = newIntent
-        val vm = try {
-            androidx.lifecycle.ViewModelProvider(this)[MainViewModel::class.java]
-        } catch (_: Exception) { null }
-        if (vm != null) {
-            processIncomingIntent(newIntent, vm)
-        }
-    }
-
-    private fun processIncomingIntent(targetIntent: Intent?, vm: MainViewModel) {
-        if (targetIntent == null || !BuildConfig.ALLOW_ADB_PROVISIONING) return
-
-        // 1. Session file
-        val sessionFile = File(Constants.VIDEO_DIR, "session.json")
-        if (!BuildConfig.LOCAL_SMOKE && sessionFile.exists()) {
-            try {
-                val json = JSONObject(sessionFile.readText())
-                val devToken = json.optString("device_token")
-                val devId = json.optString("device_id")
-                val orgId = json.optString("organization_id")
-                val pId = json.optString("pod_id").takeIf { it.isNotBlank() && it != "null" }
-                val rt = json.optJSONObject("realtime")
-                val accTok = rt?.optString("access_token")
-                val refTok = rt?.optString("refresh_token")
-                val expAt = if (rt != null && rt.has("expires_at")) rt.optLong("expires_at") else null
-                val top = rt?.optString("topic") ?: "pods:$orgId"
-                if (devToken.isNotBlank() && devId.isNotBlank() && orgId.isNotBlank()) {
-                    vm.importPairingSession(
-                        deviceId = devId,
-                        deviceToken = devToken,
-                        organizationId = orgId,
-                        podId = pId,
-                        accessToken = accTok,
-                        refreshToken = refTok,
-                        expiresAt = expAt,
-                        topic = top,
-                    )
-                    sessionFile.delete()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to import session from session.json", e)
-            }
-        }
-
-        // 2. session_json intent extra
-        targetIntent.getStringExtra("session_json")?.let { rawJson ->
-            try {
-                val json = JSONObject(rawJson)
-                val devToken = json.optString("device_token")
-                val devId = json.optString("device_id")
-                val orgId = json.optString("organization_id")
-                val pId = json.optString("pod_id").takeIf { it.isNotBlank() && it != "null" }
-                val rt = json.optJSONObject("realtime")
-                val accTok = rt?.optString("access_token")
-                val refTok = rt?.optString("refresh_token")
-                val expAt = if (rt != null && rt.has("expires_at")) rt.optLong("expires_at") else null
-                val top = rt?.optString("topic") ?: "pods:$orgId"
-                if (devToken.isNotBlank() && devId.isNotBlank() && orgId.isNotBlank()) {
-                    vm.importPairingSession(
-                        deviceId = devId,
-                        deviceToken = devToken,
-                        organizationId = orgId,
-                        podId = pId,
-                        accessToken = accTok,
-                        refreshToken = refTok,
-                        expiresAt = expAt,
-                        topic = top,
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to import session from intent extra", e)
-            }
-            targetIntent.removeExtra("session_json")
-        }
-
-        // 3. pair_code intent extra
-        targetIntent.getStringExtra("pair_code")?.let { pairCode ->
-            vm.pair(pairCode)
-            targetIntent.removeExtra("pair_code")
-        }
-
-        // 4. command extra (launch, stop, pause, resume)
-        targetIntent.getStringExtra("command")?.let { cmd ->
-            Log.i(TAG, "processIncomingIntent command=$cmd")
-            when (cmd.lowercase()) {
-                "launch" -> {
-                    val video = targetIntent.getStringExtra("video") ?: targetIntent.getStringExtra("test_video") ?: "Genesis.mp4"
-                    val intros = targetIntent.getStringArrayExtra("test_intro_videos")?.toList().orEmpty()
-                    vm.debugTestPlay(video, intros)
-                    debugVideoLaunchPending = false
-                }
-                "stop" -> vm.playbackManager.stop()
-                "pause" -> vm.playbackManager.pause()
-                "resume" -> vm.playbackManager.resume()
-                "set_volume" -> {
-                    val rawLevel = targetIntent.getStringExtra("level")?.toFloatOrNull()
-                        ?: if (targetIntent.hasExtra("level")) targetIntent.getFloatExtra("level", 0.5f) else 0.5f
-                    vm.playbackManager.setVolume(rawLevel)
-                }
-                "reboot" -> {}
-            }
-            targetIntent.removeExtra("command")
-            targetIntent.removeExtra("level")
-            targetIntent.removeExtra("video")
-        }
-
-        // 5. test_video intent extra
-        targetIntent.getStringExtra("test_video")?.let { fileName ->
-            val introVideoFileNames = targetIntent.getStringArrayExtra("test_intro_videos")?.toList().orEmpty()
-            vm.debugTestPlay(fileName, introVideoFileNames)
-            targetIntent.removeExtra("test_video")
-            targetIntent.removeExtra("test_intro_videos")
-            debugVideoLaunchPending = false
         }
     }
 

@@ -1,12 +1,12 @@
 package com.poetics.player.realtime
 
+import com.poetics.player.network.models.BroadcastCommand
 import com.poetics.player.playback.PlaybackState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonElement
 
 // ═══════════════════════════════════════════════════════════
 //  Lightweight fakes for RealtimeManager tests.
@@ -84,13 +84,9 @@ class FakePlaybackStateSource : PlaybackStateSource {
  * Fake [ChannelHandle] that records all calls.
  */
 class FakeChannelHandle : ChannelHandle {
-    val commandHints = MutableSharedFlow<JsonElement>(extraBufferCapacity = 100)
-    val legacyCommands = MutableSharedFlow<JsonElement>(extraBufferCapacity = 100)
-    val requestedEvents = mutableListOf<String>()
     var subscribed = false
     var trackCalls = mutableListOf<JsonObject>()
     var broadcastCalls = mutableListOf<Pair<String, JsonObject>>()
-    var broadcastError: Exception? = null
     val callOrder = mutableListOf<String>()
 
     override suspend fun subscribe() {
@@ -105,12 +101,8 @@ class FakeChannelHandle : ChannelHandle {
     override suspend fun broadcast(event: String, payload: JsonObject) {
         callOrder.add("broadcast:$event")
         broadcastCalls.add(event to payload)
-        broadcastError?.let { throw it }
     }
-    override fun commandFlow(deviceId: String): Flow<CommandHint> = CommandHintWire.subscribe(deviceId) { event ->
-        requestedEvents += event
-        if (event == "command_hint") commandHints else legacyCommands
-    }
+    override fun commandFlow(deviceId: String): Flow<BroadcastCommand> = emptyFlow()
 }
 
 /**

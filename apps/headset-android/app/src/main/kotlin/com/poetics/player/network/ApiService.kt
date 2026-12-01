@@ -55,7 +55,7 @@ class ApiService {
     // ── Pairing ─────────────────────────────────────────────
 
     /**
-     * Exchange an 8-character hexadecimal pair code for a long-lived device token.
+     * Exchange a 6-digit pair code for a long-lived device token.
      * Auth: Bearer <SUPABASE_ANON_KEY> (not the device_token).
      *
      * @throws PairException on 400 (invalid code) or 410 (expired code)
@@ -83,7 +83,7 @@ class ApiService {
             }
             HttpStatusCode.Gone -> throw PairException(
                 code = 410,
-                message = "Pair code expired — generate a new code on the dashboard"
+                message = "Pair code expired (codes expire 10 min after generation)"
             )
             else -> {
                 val body = response.bodyAsText()

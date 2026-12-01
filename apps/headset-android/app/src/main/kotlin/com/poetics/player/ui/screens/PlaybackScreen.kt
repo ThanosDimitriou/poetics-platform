@@ -35,7 +35,7 @@ fun PlaybackScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (videoType.usesImmersiveActivity) androidx.compose.ui.graphics.Color.Transparent else PoeticsColors.Background),
+            .background(PoeticsColors.Background),
     ) {
         // ── Video player ────────────────────────────────────
         when (videoType) {
@@ -45,9 +45,17 @@ fun PlaybackScreen(
                 }
             }
             VideoType.SPHERICAL_360, VideoType.SPATIAL -> {
-                // Spatial playback happens in ImmersivePlaybackActivity.
-                // Keep surface clear so 360 sphere is completely visible.
-                Box(modifier = Modifier.fillMaxSize())
+                // Spatial playback happens in the ImmersivePlaybackActivity.
+                // This screen is briefly visible during the transition.
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Launching immersive experience…",
+                        color = PoeticsColors.TextSecondary,
+                    )
+                }
             }
         }
     }

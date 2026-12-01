@@ -90,7 +90,7 @@
         <activity
             android:name=".ui.ImmersivePlaybackActivity"
             android:process=":vr"
-            android:exported="false"
+            android:exported="true"
             android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:excludeFromRecents="true">
@@ -99,27 +99,6 @@
             <meta-data
                 android:name="com.oculus.handtracking.mode"
                 android:value="0" />
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="com.oculus.intent.category.VR" />
-            </intent-filter>
-        </activity>
-
-        <!-- Single-process VR front end (pairing + lobby + immersive playback in one
-             Spatial SDK scene). Alternative to the MainActivity/LobbyActivity/
-             ImmersivePlaybackActivity trio; runs in the main process so PlaybackManager
-             can drive it directly via PlaybackSurfaceProvider. Not a LAUNCHER entry —
-             start explicitly, e.g. `adb shell am start -n <pkg>/.ui.UnifiedActivity`. -->
-        <activity
-            android:name=".ui.UnifiedActivity"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
-            android:windowSoftInputMode="adjustNothing"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
-            android:lockTaskMode="if_whitelisted"
-            android:excludeFromRecents="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

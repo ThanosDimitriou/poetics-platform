@@ -1,7 +1,6 @@
 package com.poetics.player.ui
 
 import android.app.Application
-import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -17,12 +16,10 @@ import com.poetics.player.network.models.KioskConfig
 import com.poetics.player.network.models.PairRequest
 import com.poetics.player.network.models.SubtitlePreferences
 import com.poetics.player.playback.PlaybackManager
-import com.poetics.player.playback.IdleLobbyBridge
 import com.poetics.player.playback.PlaybackState
 import com.poetics.player.realtime.ConnectionState
 import com.poetics.player.realtime.RealtimeManager
 import com.poetics.player.service.HeartbeatService
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +37,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val apiService = ApiService()
     val playbackManager = PlaybackManager(application)
     val commandExecutor = CommandExecutor(application, playbackManager, apiService)
-    val realtimeManager = RealtimeManager(application, secureStorage, playbackManager)
+    val realtimeManager = RealtimeManager(application, secureStorage, playbackManager, commandExecutor, apiService)
 
     // ── Navigation state ────────────────────────────────────
     enum class Screen { PAIRING, IDLE, PLAYBACK }
@@ -148,12 +145,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ── Pairing ─────────────────────────────────────────────
 
     fun pair(pairCode: String) {
-        val normalizedCode = pairCode.trim().uppercase(java.util.Locale.ROOT)
-        if (!PairingCode.isValid(normalizedCode)) {
-            _pairingError.value = "Enter the 8-character dashboard code (0–9, A–F)"
-            return
-        }
-        if (_isPairing.value) return
         viewModelScope.launch {
             _isPairing.value = true
             _pairingError.value = null
@@ -161,10 +152,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val previousRtAccessToken = secureStorage.getRtAccessToken()
                 val serial = getDeviceSerial()
-                Log.i(TAG, "pair() serial=$serial model=${getDeviceModel()}")
+                Log.i(TAG, "pair() code=${pairCode.trim()} serial=$serial model=${getDeviceModel()}")
 
                 val request = PairRequest(
-                    pairCode = normalizedCode,
+                    pairCode = pairCode.trim(),
                     serial = serial,
                     model = getDeviceModel(),
                     firmwareVersion = Build.DISPLAY ?: "unknown",
@@ -225,61 +216,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Direct pairing session import (used for automated provisioning / zero human intervention).
-     */
-    fun importPairingSession(
-        deviceId: String,
-        deviceToken: String,
-        organizationId: String,
-        podId: String?,
-        accessToken: String?,
-        refreshToken: String?,
-        expiresAt: Long?,
-        topic: String?,
-    ) {
-        viewModelScope.launch {
-            _isPairing.value = true
-            _pairingError.value = null
-            try {
-                secureStorage.storePairingData(
-                    deviceToken = deviceToken,
-                    deviceId = deviceId,
-                    organizationId = organizationId,
-                    podId = podId,
-                )
-                if (accessToken != null && refreshToken != null) {
-                    val resolvedTopic = topic ?: "pods:$organizationId"
-                    secureStorage.storeRealtimeSession(
-                        accessToken = accessToken,
-                        refreshToken = refreshToken,
-                        expiresAt = expiresAt ?: (System.currentTimeMillis() / 1000L + 3600L),
-                        topic = resolvedTopic,
-                    )
-                    _rtSessionExpiresAt.value = expiresAt
-                }
-                _deviceId.value = deviceId
-                _podId.value = podId
-                _organizationId.value = organizationId
-                _currentScreen.value = Screen.IDLE
-
-                realtimeManager.connect()
-                Log.i(TAG, "importPairingSession() — connected device=$deviceId pod=$podId topic=$topic")
-            } catch (e: Exception) {
-                Log.e(TAG, "importPairingSession failed", e)
-                _pairingError.value = e.message
-            } finally {
-                _isPairing.value = false
-            }
-        }
-    }
-
     // ── Unpair ──────────────────────────────────────────────
 
     fun handleUnpair() {
         viewModelScope.launch {
-            // Remove pairing before stopping playback, otherwise the IDLE emission
-            // can launch another lobby while credentials are still present.
+            playbackManager.stop()
+            realtimeManager.disconnect()
             secureStorage.clearAll()
 
             _deviceId.value = null
@@ -287,15 +229,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _organizationId.value = null
             _currentScreen.value = Screen.PAIRING
             _showAdminPanel.value = false
-            playbackManager.stop()
-            realtimeManager.disconnect()
-
-            val app = getApplication<Application>()
-            IdleLobbyBridge.requestClose(app)
-            IdleLobbyBridge.terminateLobbyProcessIfRunning(app)
-            SpatialLobbyState.markFinished()
-            app.stopService(Intent(app, HeartbeatService::class.java))
-            HeartbeatService.bringMainActivityToFront(app)
         }
     }
 
@@ -374,20 +307,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Explicit teardown for hosts that are not a ViewModelStoreOwner. UnifiedActivity extends
-     * the Spatial SDK's AppSystemActivity (a plain android.app.Activity, not ComponentActivity),
-     * so no ViewModelStore ever calls [onCleared]; the activity calls this from onDestroy instead.
-     */
-    fun closeForHostDestroy() {
-        onCleared()
-    }
-
     override fun onCleared() {
         super.onCleared()
-        // viewModelScope is only cancelled automatically by a ViewModelStore; cancel it here too
-        // so collectors started in init() stop when a plain-Activity host destroys us.
-        viewModelScope.cancel()
         if (_deviceId.value != null) {
             Log.i(TAG, "onCleared() while paired — preserving service-owned managers")
             return

@@ -1,6 +1,7 @@
 package com.poetics.player.command
 
 import android.content.Context
+import android.media.AudioManager
 import android.util.Log
 import com.poetics.player.network.ApiService
 import com.poetics.player.network.models.AckRequest
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.Collections
 
 /**
  * Executes commands received from heartbeat polling or Realtime broadcast.
@@ -34,13 +36,19 @@ class CommandExecutor(
     private val apiService: ApiService,
 ) {
 
-    // Retain the outcome as well as the ID: a failed command must never become
-    // successful just because the server redelivers it after a lost ack.
-    private val executedResults = object : LinkedHashMap<String, CommandResult>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CommandResult>?): Boolean {
-            return size > MAX_HISTORY
+    // Recently executed command IDs — prevents double-execution.
+    // Bounded to last 100 to avoid unbounded growth.
+    private val executedIds: MutableSet<String> = Collections.synchronizedSet(
+        object : LinkedHashSet<String>() {
+            override fun add(element: String): Boolean {
+                if (size >= MAX_HISTORY) {
+                    val first = iterator().next()
+                    remove(first)
+                }
+                return super.add(element)
+            }
         }
-    }
+    )
 
     /**
      * Process a list of commands in `requested_at` order (§5).
@@ -62,11 +70,9 @@ class CommandExecutor(
         deviceToken: String,
     ) {
         for (command in commands) {
-            val result = synchronized(executedResults) {
-                executedResults.getOrPut(command.id) { CommandResult.Success }
-            }
+            executedIds.add(command.id)
             Log.i(TAG, "Acking command without execution: ${command.command} (${command.id})")
-            ackResult(command.id, result, deviceToken)
+            ack(command.id, "ack", null, deviceToken)
         }
     }
 
@@ -75,23 +81,21 @@ class CommandExecutor(
      * If already executed (dedup), just re-ack without re-executing.
      */
     suspend fun executeAndAck(command: Command, deviceToken: String) {
-        // Handlers are synchronous. Keep lookup + execution + result insertion
-        // atomic across polling and Realtime, and perform network I/O outside the lock.
-        val result = synchronized(executedResults) {
-            executedResults.getOrPut(command.id) { execute(command) }
-        }
-        ackResult(command.id, result, deviceToken)
-    }
+        val alreadyExecuted = !executedIds.add(command.id)
 
-    private fun execute(command: Command): CommandResult {
+        if (alreadyExecuted) {
+            Log.d(TAG, "Command ${command.id} already executed, re-acking only")
+            ack(command.id, "ack", null, deviceToken)
+            return
+        }
+
         Log.i(TAG, "Executing command: ${command.command} (${command.id})")
 
-        return try {
+        val result = try {
             when (command.command) {
                 "launch"     -> handleLaunch(command.payload)
                 "stop"       -> handleStop()
                 "pause"      -> handlePause()
-                "resume"     -> handleResume()
                 "reboot"     -> handleReboot()
                 "set_volume" -> handleSetVolume(command.payload)
                 else -> {
@@ -105,12 +109,10 @@ class CommandExecutor(
             Log.e(TAG, "Command ${command.command} threw", e)
             CommandResult.Failed(e.message ?: "Internal error")
         }
-    }
 
-    private suspend fun ackResult(commandId: String, result: CommandResult, deviceToken: String) {
         when (result) {
-            is CommandResult.Success -> ack(commandId, "ack", null, deviceToken)
-            is CommandResult.Failed  -> ack(commandId, "failed", result.error, deviceToken)
+            is CommandResult.Success -> ack(command.id, "ack", null, deviceToken)
+            is CommandResult.Failed  -> ack(command.id, "failed", result.error, deviceToken)
         }
     }
 
@@ -161,15 +163,6 @@ class CommandExecutor(
         }
     }
 
-    private fun handleResume(): CommandResult {
-        val resumed = playbackManager.resume()
-        return if (resumed) {
-            CommandResult.Success
-        } else {
-            CommandResult.Failed("Nothing to resume or resume not supported")
-        }
-    }
-
     private fun handleReboot(): CommandResult {
         // Reboot requires device-owner (MDM). Try PowerManager.
         return try {
@@ -190,12 +183,19 @@ class CommandExecutor(
             ?: return CommandResult.Failed("Missing 'level' in set_volume payload")
 
         val clampedLevel = level.coerceIn(0f, 1f)
-        val success = playbackManager.setVolume(clampedLevel)
-        return if (success) {
-            CommandResult.Success
-        } else {
-            CommandResult.Failed("Failed to set volume")
-        }
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val targetVolume = (clampedLevel * maxVolume).toInt()
+
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            targetVolume,
+            0 // no flags — no UI toast
+        )
+
+        Log.i(TAG, "Volume set to $targetVolume / $maxVolume (level=$clampedLevel)")
+        return CommandResult.Success
     }
 
     // ── Ack ─────────────────────────────────────────────────

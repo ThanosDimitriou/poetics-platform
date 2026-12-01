@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
@@ -25,6 +24,7 @@ import com.meta.spatial.core.SpatialFeature
 import com.meta.spatial.core.Vector2
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.runtime.ReferenceSpace
+import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.*
 import com.meta.spatial.vr.VRFeature
 import com.poetics.kiosk.Constants
@@ -35,7 +35,8 @@ import kotlin.math.tan
 class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     private var exoPlayer: ExoPlayer? = null
-    private val videoPanelEntities = mutableMapOf<Int, Entity>()
+    private var videoPanelEntity: Entity? = null
+    private var stereoPanelEntity: Entity? = null
     private var subtitlePanelEntity: Entity? = null
     private var subtitleTextView: TextView? = null
     private var currentSurface: Surface? = null
@@ -44,14 +45,9 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     private var pausedByLifecycle: Boolean = false
 
     // Volume button combo detection
-    private val adminExitGesture = AdminExitGesture()
-    private val adminExitRunnable = Runnable {
-        if (adminExitGesture.remainingHoldMs(SystemClock.uptimeMillis()) == 0L) {
-            Log.i(TAG, "Volume button combo held 3000ms — admin exit")
-            adminExitGesture.reset()
-            disarmAndFinish()
-        }
-    }
+    private var volDownHeldMs: Long = 0L
+    private var volUpHeldMs: Long = 0L
+    private val ADMIN_EXIT_HOLD_MS = 3_000L
 
     private val LIFECYCLE_PAUSE_GRACE_MS = 1_500L
     private val handler = Handler(Looper.getMainLooper())
@@ -64,18 +60,15 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         }
     }
 
+    private val VIDEO_PANEL_ID_MONO = 1001
+    private val VIDEO_PANEL_ID_STEREO = 1002
     private val SUBTITLE_PANEL_ID = 2001
+    private val SPHERE_RADIUS = 300.0f
 
     // ── Panel state ────────────────────────────────────────
-    private val videoSurfaces = mutableMapOf<Int, Surface>()
-    private val configuredIntroFile: File? by lazy {
-        intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
-            ?.let { File(Constants.VIDEO_DIR, it).takeIf(File::exists) }
-    }
-    private val panelPlan by lazy {
-        SpatialVideoPanels(mainFormatFromIntent(), configuredIntroFile?.let(VideoFormat::fromFile))
-    }
-    private var activePanelId: Int = 1001
+    private var monoSurface: Surface? = null
+    private var stereoScreen: Surface? = null
+    private var activePanelId: Int = VIDEO_PANEL_ID_MONO
 
     // Subtitle constants (from VR player)
     private val SUBTITLE_DISTANCE_M = 5.8f
@@ -106,18 +99,16 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     private fun processIntent(intent: Intent) {
         val videoFileName = intent.getStringExtra(EXTRA_VIDEO_FILE_NAME)
         if (videoFileName == null) {
-            Log.e(TAG, "No video file name provided"); disarmAndFinish(); return
+            Log.e(TAG, "No video file name provided"); finish(); return
         }
         if (!File(Constants.VIDEO_DIR, videoFileName).exists()) {
-            Log.e(TAG, "Video file not found: $videoFileName"); disarmAndFinish(); return
+            Log.e(TAG, "Video file not found: $videoFileName"); finish(); return
         }
         Log.i(TAG, "processIntent — video=$videoFileName format=${mainFormatFromIntent()}")
     }
 
     override fun onPause() {
         super.onPause()
-        adminExitGesture.reset()
-        handler.removeCallbacks(adminExitRunnable)
         handler.removeCallbacks(lifecyclePauseRunnable)
         // Mark for resume handling, but don't pause the player —
         // keeping the decoder primed avoids rebuffering delay on wake.
@@ -139,7 +130,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
             // We cannot just seekTo(0) because after the intro→main manual transition
             // the player holds the main video item, not the intro.
             Log.i(TAG, "Headset woke — restarting from intro")
-            val targetPanel = panelPlan.introPanelId
+            val introFmt = introFormat ?: VideoFormat(VideoProjection.EQUIRECT_360, VideoStereoMode.MONO)
+            val targetPanel = panelIdFor(introFmt)
             introPlayed = false      // pendingMainItem is still set from onSurfaceReady
             p.stop()
             p.clearMediaItems()
@@ -151,7 +143,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
             p.seekTo(0L)
             activePanelId = targetPanel
             showPanel(targetPanel)
-            val surface = videoSurfaces[targetPanel]
+            val surface = if (targetPanel == VIDEO_PANEL_ID_MONO) monoSurface else stereoScreen
             surface?.let { currentSurface = it; p.setVideoSurface(it) }
             p.playWhenReady = true
         } else {
@@ -167,22 +159,33 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     override fun registerFeatures(): List<SpatialFeature> = listOf(VRFeature(this))
 
-    override fun registerPanels(): List<PanelRegistration> = panelPlan.formats.map { (id, format) ->
-        val settings = SpatialVideoPanels.settings(format)
-        Log.i(TAG, "Register video panel id=$id format=$format shape=${settings.shape} stereo=${settings.rendering.stereoMode}")
+    override fun registerPanels(): List<PanelRegistration> = listOf(
+        // MONO panel — used for MONO 360 content (e.g. intro, most Poetics videos)
         VideoSurfacePanelRegistration(
-            id,
-            surfaceConsumer = { _, surface ->
-                videoSurfaces[id] = surface
-                if (exoPlayer != null && activePanelId == id) {
-                    exoPlayer?.setVideoSurface(surface)
-                    currentSurface = surface
+            VIDEO_PANEL_ID_MONO,
+            surfaceConsumer = { _, s ->
+                monoSurface = s
+                if (exoPlayer != null && activePanelId == VIDEO_PANEL_ID_MONO) {
+                    exoPlayer?.setVideoSurface(s)
+                    currentSurface = s
                 }
                 onSurfaceReady()
             },
-            settingsCreator = { _ -> settings },
-        )
-    } + listOf(
+            settingsCreator = { _ -> panelSettingsFor(VideoStereoMode.MONO) },
+        ),
+        // Stereo panel — used for TOP_BOTTOM / LEFT_RIGHT content
+        VideoSurfacePanelRegistration(
+            VIDEO_PANEL_ID_STEREO,
+            surfaceConsumer = { _, s ->
+                stereoScreen = s
+                if (exoPlayer != null && activePanelId == VIDEO_PANEL_ID_STEREO) {
+                    exoPlayer?.setVideoSurface(s)
+                    currentSurface = s
+                }
+                onSurfaceReady()
+            },
+            settingsCreator = { _ -> panelSettingsFor(VideoStereoMode.TOP_BOTTOM) },
+        ),
         ViewPanelRegistration(
             SUBTITLE_PANEL_ID,
             { _, ctx -> createSubtitleView(ctx) },
@@ -196,13 +199,16 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
         scene.setLightingEnvironment(Vector3(1f), Vector3(0f, 0f, 0f), -Vector3(1f, 3f, -2f))
         // Only the active panel is visible — prevents overlapping frozen frames
-        panelPlan.formats.forEach { (id, format) ->
-            videoPanelEntities[id] = Entity.create(
-                Panel(id, MeshCollision.NoCollision),
-                Transform(if (format.projection == VideoProjection.FLAT) Pose(Vector3(0f, 1.6f, -5f)) else Pose(Vector3(0f))),
-                Visible(exoPlayer != null && id == activePanelId),
-            )
-        }
+        videoPanelEntity = Entity.create(
+            Panel(VIDEO_PANEL_ID_MONO, MeshCollision.NoCollision),
+            Transform(poseFor360()),
+            Visible(false),
+        )
+        stereoPanelEntity = Entity.create(
+            Panel(VIDEO_PANEL_ID_STEREO, MeshCollision.NoCollision),
+            Transform(poseFor360()),
+            Visible(false),
+        )
         subtitlePanelEntity = Entity.create(
             Panel(SUBTITLE_PANEL_ID, MeshCollision.NoCollision),
             PanelDimensions(Vector2(subtitlePanelWidth(), subtitlePanelHeight())),
@@ -219,35 +225,36 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     }
 
     override fun onDestroy() {
+        super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         exoPlayer?.release(); exoPlayer = null
-        currentSurface = null
-        videoSurfaces.clear()
+        currentSurface = null; monoSurface = null; stereoScreen = null
         subtitleTextView = null
-        subtitlePanelEntity = null
-        videoPanelEntities.clear()
+        subtitlePanelEntity = null; videoPanelEntity = null; stereoPanelEntity = null
         Log.i(TAG, "Spatial playback destroyed")
-        super.onDestroy()
     }
 
     // ── Input: Volume button combo → admin exit ────────────
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
-            (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)) {
-            val nowMs = SystemClock.uptimeMillis()
-            adminExitGesture.update(
-                volumeUp = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP,
-                pressed = event.action == KeyEvent.ACTION_DOWN,
-                nowMs = nowMs,
-            )
-            handler.removeCallbacks(adminExitRunnable)
-            adminExitGesture.remainingHoldMs(nowMs)?.let { remaining ->
-                handler.postDelayed(adminExitRunnable, remaining)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                if (event.action == KeyEvent.ACTION_DOWN) volDownHeldMs = now() else volDownHeldMs = 0
             }
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                if (event.action == KeyEvent.ACTION_DOWN) volUpHeldMs = now() else volUpHeldMs = 0
+            }
+        }
+        if (volDownHeldMs > 0 && volUpHeldMs > 0 &&
+            now() - minOf(volDownHeldMs, volUpHeldMs) >= ADMIN_EXIT_HOLD_MS) {
+            Log.i(TAG, "Volume button combo held ${ADMIN_EXIT_HOLD_MS}ms — admin exit")
+            volDownHeldMs = 0; volUpHeldMs = 0
+            disarmAndFinish()
+            return true
         }
         return super.dispatchKeyEvent(event)
     }
+    private fun now() = System.currentTimeMillis()
 
     // ── Playback ───────────────────────────────────────────
 
@@ -260,9 +267,10 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     private var introFormat: VideoFormat? = null
     private var mainFormat: VideoFormat = VideoFormat.FLAT_2D
 
-    /** Start once all distinct-format panel surfaces are ready. */
+    /** Called when either panel surface is ready. Starts playback once both are ready. */
     private fun onSurfaceReady() {
-        if (!videoSurfaces.keys.containsAll(panelPlan.formats.keys)) return
+        val mono = monoSurface ?: return
+        val stereo = stereoScreen ?: return
         if (exoPlayer != null) return  // already started
 
         val videoFileName = intent.getStringExtra(EXTRA_VIDEO_FILE_NAME) ?: return
@@ -284,9 +292,10 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
         // Determine first format and panel
         val hasIntro = introFile != null
-        activePanelId = if (hasIntro) panelPlan.introPanelId else panelPlan.mainPanelId
+        val firstFormat = if (hasIntro && introFormat?.usesImmersive == true) introFormat!! else mainFormat
+        activePanelId = panelIdFor(firstFormat)
         showPanel(activePanelId)
-        val surface = videoSurfaces.getValue(activePanelId)
+        val surface = if (activePanelId == VIDEO_PANEL_ID_MONO) mono else stereo
         currentSurface = surface
 
         // Queue main for manual transition — prevents prefetch flash on any format
@@ -307,10 +316,6 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         val p = ExoPlayer.Builder(this).build().also { player ->
             exoPlayer = player
             player.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (isPlaying) Log.i(TAG, "Playback active — panel=$activePanelId format=${panelPlan.formats[activePanelId]}")
-                }
-
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_ENDED) {
                         if (!introPlayed) {
@@ -331,12 +336,12 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
                             player.prepare()
                             player.seekTo(0L)
 
-                            val targetPanelId = panelPlan.mainPanelId
+                            val targetPanelId = panelIdFor(mainFormat)
                             if (targetPanelId != activePanelId) {
                                 Log.i(TAG, "Panel switch: ${activePanelId}→${targetPanelId} (intro→main)")
                                 activePanelId = targetPanelId
                                 showPanel(targetPanelId)
-                                val newSurface = videoSurfaces.getValue(targetPanelId)
+                                val newSurface = if (targetPanelId == VIDEO_PANEL_ID_MONO) monoSurface!! else stereoScreen!!
                                 currentSurface = newSurface
                                 player.setVideoSurface(newSurface)
                             }
@@ -365,8 +370,14 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         Log.i(TAG, "ExoPlayer prepared — single-item load, manual intro→main transition")
     }
 
+    private fun panelIdFor(f: VideoFormat): Int = when (f.stereoMode) {
+        VideoStereoMode.MONO -> VIDEO_PANEL_ID_MONO
+        else -> VIDEO_PANEL_ID_STEREO
+    }
+
     private fun showPanel(panelId: Int) {
-        videoPanelEntities.forEach { (id, entity) -> entity.setComponents(Visible(id == panelId)) }
+        videoPanelEntity?.setComponents(Visible(panelId == VIDEO_PANEL_ID_MONO))
+        stereoPanelEntity?.setComponents(Visible(panelId == VIDEO_PANEL_ID_STEREO))
     }
 
     // ── Subtitle rendering ─────────────────────────────────
@@ -439,11 +450,6 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
      *  MainActivity (main process) handles disarm + engine cleanup on resume. */
     private fun disarmAndFinish() {
         if (isFinishing) return; isFinishing = true
-        SpatialPlaybackExit.mark(filesDir)
-        // Finish starts the compositor transition before onDestroy. Release the
-        // decoder now so it cannot render into a surface removed by the SDK.
-        exoPlayer?.release()
-        exoPlayer = null
         finish()
     }
 
@@ -456,8 +462,33 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
             ?.let { runCatching { VideoStereoMode.valueOf(it) }.getOrNull() } ?: VideoStereoMode.MONO,
     )
 
+    private fun panelSettingsFor(stereo: VideoStereoMode): MediaPanelSettings {
+        return MediaPanelSettings(
+            shape = Equirect360ShapeOptions(SPHERE_RADIUS),
+            display = when (stereo) {
+                VideoStereoMode.MONO -> PixelDisplayOptions(4320, 2160)
+                else -> PixelDisplayOptions(4320, 4320)
+            },
+            rendering = MediaPanelRenderOptions(
+                stereoMode = when (stereo) {
+                    VideoStereoMode.MONO -> StereoMode.None
+                    VideoStereoMode.LEFT_RIGHT -> StereoMode.LeftRight
+                    VideoStereoMode.TOP_BOTTOM -> StereoMode.UpDown
+                },
+                zIndex = -1,
+            ),
+        )
+    }
+
+    private fun poseFor360() = Pose(Vector3(0f, 0f, 0f))
+
     private fun suppressControllers() {
-        videoPanelEntities.values.firstOrNull()?.let { e ->
+        videoPanelEntity?.let { e ->
+            e.dataModel.queryAll(intArrayOf(Controller.id), intArrayOf())?.forEach { id ->
+                Entity(e.dataModel, id).setComponents(Visible(false))
+            }
+        }
+        stereoPanelEntity?.let { e ->
             e.dataModel.queryAll(intArrayOf(Controller.id), intArrayOf())?.forEach { id ->
                 Entity(e.dataModel, id).setComponents(Visible(false))
             }

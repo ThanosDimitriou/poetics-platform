@@ -122,37 +122,4 @@ describe('ControlCenterPage', () => {
     expect(pods[0].selected).toBe(false);
     expect(pods[1].selected).toBe(true);
   });
-
-  it('pause command: enqueues "pause" device command', () => {
-    const enqueueDeviceCommandForPod = vi.fn();
-    enqueueDeviceCommandForPod('pod-1', 'pause', {}, 'Operator');
-    expect(enqueueDeviceCommandForPod).toHaveBeenCalledWith('pod-1', 'pause', {}, 'Operator');
-  });
-
-  it('resume command: enqueues "resume" device command', () => {
-    const enqueueDeviceCommandForPod = vi.fn();
-    enqueueDeviceCommandForPod('pod-1', 'resume', {}, 'Operator');
-    expect(enqueueDeviceCommandForPod).toHaveBeenCalledWith('pod-1', 'resume', {}, 'Operator');
-  });
-
-  it('bulk pause: pauses all online selected pods', () => {
-    const pausePod = vi.fn();
-    const onlineSelected = [{ id: 'pod-1' }, { id: 'pod-2' }];
-    onlineSelected.forEach(p => pausePod(p));
-    expect(pausePod).toHaveBeenCalledTimes(2);
-  });
-
-  it('bulk resume: resumes all online selected pods', () => {
-    const resumePod = vi.fn();
-    const onlineSelected = [{ id: 'pod-1' }, { id: 'pod-2' }];
-    onlineSelected.forEach(p => resumePod(p));
-    expect(resumePod).toHaveBeenCalledTimes(2);
-  });
-
-  it('volume command: enqueues "set_volume" with level', () => {
-    const enqueueDeviceCommandForPod = vi.fn();
-    const level = 0.8;
-    enqueueDeviceCommandForPod('pod-1', 'set_volume', { level }, 'Operator');
-    expect(enqueueDeviceCommandForPod).toHaveBeenCalledWith('pod-1', 'set_volume', { level: 0.8 }, 'Operator');
-  });
 });

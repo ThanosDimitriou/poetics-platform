@@ -30,12 +30,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -200,7 +195,7 @@ fun main() = runBlocking {
     // ── Reconnect loop ───────────────────────────────────────
     var attempt = 0
     val maxBackoffMs = 30_000L
-    val heartbeatIntervalMs = 15_000L // local simulator cadence; hints shorten the wait
+    val heartbeatIntervalMs = 15_000L // every 15s, matching the app
 
     while (isActive && !shutdownRequested.get()) {
         var deviceClient: SupabaseClient? = null
@@ -268,7 +263,6 @@ fun main() = runBlocking {
             //    don't tear down the whole connection ─────────
             coroutineScope {
                 val supervisorJob = SupervisorJob(coroutineContext[kotlinx.coroutines.Job])
-                val commandPolls = Channel<Unit>(Channel.CONFLATED)
 
                 // Helper to update state and immediately track presence
                 suspend fun trackPresenceImmediate() {
@@ -304,11 +298,36 @@ fun main() = runBlocking {
                     log("SIMULATOR", "Stopped simulated video playback (idle)")
                 }
 
-                // Versioned hints never execute or ack; only heartbeat below can.
-                val cmdJob = deviceChannel.broadcastFlow<JsonElement>(event = "command_hint")
-                    .onEach { payload ->
-                        val target = ((payload as? JsonObject)?.get("device_id") as? JsonPrimitive)
-                        if (target?.isString == true && target.content == session.deviceId) commandPolls.trySend(Unit)
+                // Listen for commands (dashboard → device)
+                val cmdJob = deviceChannel.broadcastFlow<BroadcastCommand>(event = "command")
+                    .onEach { cmd ->
+                        if (cmd.deviceId == session.deviceId) {
+                            log("⚡ COMMAND", "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+                            log("⚡ COMMAND", "Command: ${cmd.command}")
+                            log("⚡ COMMAND", "ID:      ${cmd.id}")
+                            log("⚡ COMMAND", "Payload: ${cmd.payload}")
+                            log("⚡ COMMAND", "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+
+                            when (cmd.command) {
+                                "launch" -> {
+                                    val expId = cmd.payload?.get("experience_id")?.toString()?.replace("\"", "")
+                                    val duration = cmd.payload?.get("duration_seconds")?.toString()?.toIntOrNull() ?: 120
+                                    handleLaunch(expId, duration)
+                                    sendAck(cmd.id, "ack")
+                                    trackPresenceImmediate()
+                                }
+                                "stop" -> {
+                                    handleStop()
+                                    sendAck(cmd.id, "ack")
+                                    trackPresenceImmediate()
+                                }
+                                else -> {
+                                    sendAck(cmd.id, "ack")
+                                }
+                            }
+                        } else {
+                            log("  COMMAND", "(for other device ${cmd.deviceId}): ${cmd.command}")
+                        }
                     }
                     .catch { e -> log("⚠️  CMD-ERR", "Command listener error: ${e.message}") }
                     .launchIn(this)
@@ -338,6 +357,31 @@ fun main() = runBlocking {
                 deviceChannel.subscribe(blockUntilSubscribed = true)
                 trackPresenceImmediate()
 
+                // Telemetry broadcast loop (runs every 1s while playing)
+                val telBroadcastJob = launch(supervisorJob) {
+                    while (isActive && !shutdownRequested.get()) {
+                        updatePlaybackState()
+                        if (playbackState.state == "playing") {
+                            try {
+                                val telemetryPayload = buildJsonObject {
+                                    put("device_id", session.deviceId)
+                                    put("playback_state", playbackState.state)
+                                    put("playback_position_seconds", playbackState.positionSeconds)
+                                    put("playback_duration_seconds", playbackState.durationSeconds)
+                                    put("current_experience_id", playbackState.currentExperienceId ?: "")
+                                    put("battery_percent", 100)
+                                    put("is_charging", true)
+                                    put("heartbeat_at", Instant.now().toString())
+                                }
+                                deviceChannel.broadcast(event = "telemetry", telemetryPayload)
+                            } catch (e: Exception) {
+                                log("⚠️  TEL-ERR", "Failed to broadcast telemetry: ${e.message}")
+                            }
+                        }
+                        delay(1000L)
+                    }
+                }
+
                 // ── Connected! ───────────────────────────────
                 attempt = 0  // reset backoff on successful connection
                 log("CONNECTED", "═══════════════════════════════════════════════════")
@@ -352,11 +396,7 @@ fun main() = runBlocking {
                 // ── Heartbeat + keep-alive loop ──────────────
                 val heartbeatJob = launch(supervisorJob) {
                     while (isActive && !shutdownRequested.get()) {
-                        val hinted = withTimeoutOrNull(heartbeatIntervalMs) { commandPolls.receive(); true } ?: false
-                        if (hinted) {
-                            delay(250)
-                            commandPolls.tryReceive()
-                        }
+                        delay(heartbeatIntervalMs)
                         try {
                             val hbResponse = sendHeartbeat()
                             log("💓 HEARTBEAT", "ok=${hbResponse.ok} pending_cmds=${hbResponse.pendingCommands.size} rt_enabled=${hbResponse.realtimeEnabled}")
@@ -415,7 +455,7 @@ fun main() = runBlocking {
                 } finally {
                     // Clean up this connection attempt
                     heartbeatJob.cancel()
-                    commandPolls.close()
+                    telBroadcastJob.cancel()
                     stdinJob.cancel()
                     cmdJob.cancel()
                     telJob.cancel()

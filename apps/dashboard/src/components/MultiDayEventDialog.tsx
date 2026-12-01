@@ -28,8 +28,6 @@ import { BookingMode } from '@/hooks/useEvents';
 import { ExperienceMultiSelect } from './ExperienceMultiSelect';
 import { PodMultiSelect } from './PodMultiSelect';
 import { EventDialogSection } from './EventDialogSection';
-import { EventTimeZoneField } from './EventTimeZoneField';
-import { normalizeEventTimeZone } from '@/lib/eventTimeZone';
 
 interface MultiDayEventDialogProps {
   open: boolean;
@@ -53,7 +51,6 @@ export function MultiDayEventDialog({
   });
   const [startTime, setStartTime] = useState('18:00');
   const [endTime, setEndTime] = useState('23:00');
-  const [timeZone, setTimeZone] = useState('');
   const [slotDuration, setSlotDuration] = useState('30');
   const [defaultPrice, setDefaultPrice] = useState('0');
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -74,7 +71,6 @@ export function MultiDayEventDialog({
       setDateRange({ from: today, to: addDays(today, 2) });
       setStartTime('18:00');
       setEndTime('23:00');
-      setTimeZone('');
       setSlotDuration('30');
       setDefaultPrice('0');
       setSelectedPodIds([]);
@@ -92,8 +88,7 @@ export function MultiDayEventDialog({
     : 0;
 
   const handleSave = async () => {
-    const normalizedZone = normalizeEventTimeZone(timeZone);
-    if (!name.trim() || !dateRange?.from || !dateRange?.to || !normalizedZone) return;
+    if (!name.trim() || !dateRange?.from || !dateRange?.to) return;
     
     setSaving(true);
     await onSave({
@@ -102,7 +97,6 @@ export function MultiDayEventDialog({
       endDate: dateRange.to,
       start_time: startTime,
       end_time: endTime,
-      time_zone: normalizedZone,
       slot_duration_minutes: parseInt(slotDuration, 10),
       default_ticket_price: parseFloat(defaultPrice) || 0,
       is_flat_fee: isFlatFee,
@@ -198,7 +192,6 @@ export function MultiDayEventDialog({
 
           {/* ── Daily Schedule ── */}
           <EventDialogSection title="Daily Schedule" icon={<CalendarIcon className="h-3.5 w-3.5" />}>
-            <EventTimeZoneField value={timeZone} onChange={setTimeZone} />
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="start-time" className="text-foreground">
@@ -428,7 +421,7 @@ export function MultiDayEventDialog({
           </Button>
           <Button
             onClick={handleSave}
-            disabled={saving || !name.trim() || !dateRange?.from || !dateRange?.to || !normalizeEventTimeZone(timeZone)}
+            disabled={saving || !name.trim() || !dateRange?.from || !dateRange?.to}
             className="bg-primary text-primary-foreground hover:bg-primary/90"
           >
             {saving ? 'Creating...' : `Create ${dayCount} Event${dayCount !== 1 ? 's' : ''}`}

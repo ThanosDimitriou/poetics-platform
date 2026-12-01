@@ -22,8 +22,7 @@ class PoeticsApp : Application() {
         super.onCreate()
         instance = this
         initTink()
-        // Device smoke tests must not replace shared fleet media.
-        if (!BuildConfig.LOCAL_SMOKE) installBundledVideos()
+        installBundledVideos()
     }
 
     private fun initTink() {

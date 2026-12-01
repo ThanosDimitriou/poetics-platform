@@ -1,7 +1,6 @@
 package com.poetics.player.integration
 
 import java.io.File
-import java.net.URI
 import java.util.Properties
 
 object IntegrationConfig {
@@ -33,18 +32,7 @@ object IntegrationConfig {
     }
 
     val supabaseUrl: String by lazy {
-        requireLoopbackUrl(getEnvOrProp("SUPABASE_URL") ?: "http://127.0.0.1:54321")
-    }
-
-    internal fun requireLoopbackUrl(value: String): String {
-        val uri = URI(value)
-        require(uri.scheme in setOf("http", "https") &&
-            uri.host in setOf("127.0.0.1", "localhost", "[::1]") &&
-            uri.userInfo == null && uri.query == null && uri.fragment == null &&
-            (uri.path.isNullOrEmpty() || uri.path == "/")) {
-            "Android integration tests require a loopback SUPABASE_URL; remote backends are prohibited"
-        }
-        return value.trimEnd('/')
+        getEnvOrProp("SUPABASE_URL") ?: "https://dwgifesmojknuwjgdxgc.supabase.co"
     }
 
     val supabaseAnonKey: String by lazy {

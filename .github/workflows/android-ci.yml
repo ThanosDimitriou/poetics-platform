@@ -4,21 +4,14 @@ on:
   push:
     paths:
       - 'apps/headset-android/**'
-      - 'apps/kiosk/**'
       - '.github/workflows/android-ci.yml'
   pull_request:
     paths:
       - 'apps/headset-android/**'
-      - 'apps/kiosk/**'
-      - '.github/workflows/android-ci.yml'
 
 jobs:
   android:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [headset-android, kiosk]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,8 +20,8 @@ jobs:
           java-version: 17
       - uses: android-actions/setup-android@v3
       - name: Run unit tests
-        working-directory: apps/${{ matrix.app }}
+        working-directory: apps/headset-android
         run: ./gradlew :app:testDebugUnitTest
       - name: Assemble debug
-        working-directory: apps/${{ matrix.app }}
+        working-directory: apps/headset-android
         run: ./gradlew :app:assembleDebug

@@ -49,37 +49,3 @@ verify_jwt = false
 
 [functions.handle-email-suppression]
 verify_jwt = false
-
-# Stripe authenticates the raw body with its own signature, not a Supabase JWT.
-[functions.stripe-webhook]
-verify_jwt = false
-
-# These handlers authenticate one-time pairing codes or opaque hashed device
-# tokens, not Supabase user JWTs. Gateway JWT validation would reject the devices.
-[functions.pair-device]
-verify_jwt = false
-
-[functions.device-heartbeat]
-verify_jwt = false
-
-[functions.device-ack-command]
-verify_jwt = false
-
-# Public booking authorization is an event-scoped bearer booking token. Payment
-# verification additionally retrieves and validates the bound Stripe session.
-[functions.get-availability]
-verify_jwt = false
-
-[functions.book-slot]
-verify_jwt = false
-
-[functions.create-checkout-session]
-verify_jwt = false
-
-[functions.verify-checkout-session]
-verify_jwt = false
-
-# Internal cron sends this project's service-role JWT. The gateway verifies the
-# JWT, and the handler additionally requires the exact configured service key.
-[functions.device-presence-sweep]
-verify_jwt = true

@@ -1,6 +1,6 @@
 package com.poetics.kiosk
 
-import android.content.ActivityNotFoundException
+import android.Manifest
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Build
@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.poetics.kiosk.domain.KioskManager
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.PlaybackState
-import com.poetics.kiosk.playback.SpatialPlaybackExit
 import com.poetics.kiosk.ui.screens.AdminScreen
 import com.poetics.kiosk.ui.screens.KioskPlaybackScreen
 import com.poetics.kiosk.ui.theme.PoeticsColors
@@ -48,6 +47,17 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var kioskManager: KioskManager
     private lateinit var playbackEngine: KioskPlaybackEngine
+
+    // Permission launcher for READ_MEDIA_VIDEO (API 33+)
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        Log.i(TAG, "READ_MEDIA_VIDEO granted=$granted")
+        if (!granted) {
+            // Fallback: try MANAGE_EXTERNAL_STORAGE if media permission denied
+            requestManageExternalStorage()
+        }
+    }
 
     // Settings launcher for MANAGE_EXTERNAL_STORAGE
     private val manageStorageLauncher = registerForActivityResult(
@@ -125,21 +135,20 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        // The custom media directory also contains subtitle sidecars. A video-only
-        // permission cannot satisfy PermissionGate's all-files requirement.
-        requestManageExternalStorage()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // API 33+ — try granular media permission first
+            mediaPermissionLauncher.launch(Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            requestManageExternalStorage()
+        }
     }
 
     private fun requestManageExternalStorage() {
         if (Environment.isExternalStorageManager()) return
-        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+        val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
             data = android.net.Uri.parse("package:$packageName")
         }
-        try {
-            manageStorageLauncher.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            manageStorageLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-        }
+        manageStorageLauncher.launch(intent)
     }
 
     companion object {
@@ -157,16 +166,9 @@ private fun PermissionGate(onReady: @Composable () -> Unit) {
     var hasStorageAccess by remember { mutableStateOf(Environment.isExternalStorageManager()) }
     var dismissed by remember { mutableStateOf(false) }
 
-    // Returning from system settings does not recreate this composition.
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                hasStorageAccess = Environment.isExternalStorageManager()
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+    // Re-check permission each time composable recomposes (e.g. returning from settings)
+    LaunchedEffect(Unit) {
+        hasStorageAccess = Environment.isExternalStorageManager()
     }
 
     LaunchedEffect(Unit) {
@@ -264,7 +266,6 @@ private fun KioskContent(
         // DataStore writes from :vr process also don't propagate reliably, so
         // we disarm here in the main process.
         if (playbackEngine.isSpatialPlaying.value) {
-            if (!SpatialPlaybackExit.consume(activity.filesDir)) return@LaunchedEffect
             Log.i("KioskContent", "Cleaning up after spatial playback exit — disarming kiosk")
             playbackEngine.justReturnedFromSpatial()
             scope.launch { kioskManager.disarm() }

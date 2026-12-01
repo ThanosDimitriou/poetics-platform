@@ -52,7 +52,8 @@ class RealtimeManagerTest {
         manager = RealtimeManager(
             secureStorage = storage,
             playbackManager = playback,
-            requestCommandPoll = {},
+            commandExecutor = mockk(relaxed = true),
+            apiService = mockk(relaxed = true),
             batteryInfoProvider = batteryProvider,
             channelProvider = channelProvider,
             scope = managerScope,
@@ -336,7 +337,7 @@ class RealtimeManagerTest {
     // ═══════════════════════════════════════════════════════════
 
     @Test
-    fun `control topic does not broadcast telemetry on state change`() = runBlocking {
+    fun `telemetry broadcasts on state change`() = runBlocking {
         manager.connect()
         delay(100)
 
@@ -344,12 +345,11 @@ class RealtimeManagerTest {
         delay(200)
 
         val telemetry = channelHandle.broadcastCalls.filter { it.first == "telemetry" }
-        assertTrue(telemetry.isEmpty())
+        assertTrue(telemetry.isNotEmpty())
     }
 
     @Test
-    fun `presence continues when telemetry broadcast writes are denied`() = runBlocking {
-        channelHandle.broadcastError = SecurityException("Device broadcast INSERT denied")
+    fun `telemetry payload includes battery fields`() = runBlocking {
         batteryProvider.isCharging = true
         batteryProvider.temperatureCelsius = 35.5f
 
@@ -359,13 +359,16 @@ class RealtimeManagerTest {
         playback.setState(PlaybackState.PLAYING)
         delay(200)
 
-        assertEquals(ConnectionState.CONNECTED, manager.connectionState.value)
-        assertTrue(channelHandle.broadcastCalls.isEmpty())
-        assertTrue(channelHandle.trackCalls.isNotEmpty())
+        val payload = channelHandle.broadcastCalls
+            .filter { it.first == "telemetry" }
+            .last().second.toString()
+
+        assertTrue(payload.contains("is_charging"))
+        assertTrue(payload.contains("temperature_celsius"))
     }
 
     @Test
-    fun `presence includes active playback fields while loading`() = runBlocking {
+    fun `telemetry payload includes active playback fields while loading`() = runBlocking {
         playback.setExperienceId("exp-everest")
         playback.setPosition(12)
         playback.setDuration(360)
@@ -376,7 +379,9 @@ class RealtimeManagerTest {
         playback.setState(PlaybackState.LOADING)
         delay(200)
 
-        val payload = channelHandle.trackCalls.last().toString()
+        val payload = channelHandle.broadcastCalls
+            .filter { it.first == "telemetry" }
+            .last().second.toString()
 
         assertTrue(payload.contains("pod_id"))
         assertTrue(payload.contains("current_experience_id"))
@@ -426,7 +431,7 @@ class RealtimeManagerTest {
     }
 
     @Test
-    fun `presence omits unknown optional fields`() = runBlocking {
+    fun `telemetry omits unknown optional fields`() = runBlocking {
         storage.podId = null
         batteryProvider.percent = null
         batteryProvider.isCharging = null
@@ -438,7 +443,9 @@ class RealtimeManagerTest {
         playback.setState(PlaybackState.PLAYING)
         delay(200)
 
-        val payload = channelHandle.trackCalls.last().toString()
+        val payload = channelHandle.broadcastCalls
+            .filter { it.first == "telemetry" }
+            .last().second.toString()
 
         assertTrue("battery_percent" !in payload)
         assertTrue("is_charging" !in payload)

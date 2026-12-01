@@ -1,7 +1,7 @@
 /**
- * LOCAL-ONLY opt-in integration test for the device Realtime connection.
+ * LIVE integration test for the device Realtime connection.
  *
- * This connects to a local Supabase `pods:{organization_id}` channel (the same
+ * This connects to the REAL backend `pods:{organization_id}` channel (the same
  * private channel headsets and dashboards share, see docs/headset-realtime-spec.md)
  * and verifies the full round-trip:
  *
@@ -12,32 +12,61 @@
  *
  * Because the channel is PRIVATE, both clients must hold a valid Supabase session
  * authorized for the org (operator membership OR a device machine identity). This
- * test therefore needs a seeded local operator. Set explicit process env vars:
+ * test therefore needs real credentials. Provide them in your root `.env`:
  *
- *   TEST_REALTIME_LOCAL=1
- *   TEST_REALTIME_URL=http://127.0.0.1:54321
- *   TEST_REALTIME_ANON_KEY=<local-anon-key>
- *   TEST_REALTIME_EMAIL=operator@example.test
- *   TEST_REALTIME_PASSWORD=<local-password>
+ *   TEST_REALTIME_EMAIL=operator@yourorg.com
+ *   TEST_REALTIME_PASSWORD=••••••
  *   # optional — otherwise resolved from the signed-in user's first membership
  *   TEST_REALTIME_ORG_ID=00000000-0000-0000-0000-000000000001
  *
- * Without TEST_REALTIME_LOCAL=1 the suite is skipped, even with credentials.
- * Cloud URLs are rejected before creating any client. App URLs and .env files
- * are never used. After exporting the local variables above, run:
+ * When the credentials are absent the whole suite is SKIPPED (it never fails CI),
+ * so it's a safe, opt-in connectivity probe you can run on demand:
  *
- *   pnpm --filter @poetics/dashboard test src/test/realtime-devices.integration.test.ts
+ *   bunx vitest run src/test/realtime-devices.integration.test.ts
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { localRealtimeConfig } from './helpers/local-realtime-config';
 
-const config = localRealtimeConfig(process.env);
-const describeLive = config ? describe : describe.skip;
+// ---- env loading (vitest doesn't auto-load .env for non-VITE_ keys) ---------
+function loadEnv(): Record<string, string> {
+  const env: Record<string, string> = { ...process.env } as Record<string, string>;
+  try {
+    const raw = readFileSync(resolve(process.cwd(), ".env"), "utf8");
+    for (const line of raw.split("\n")) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/i);
+      if (!m) continue;
+      const key = m[1];
+      let val = m[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (env[key] === undefined) env[key] = val;
+    }
+  } catch {
+    /* no .env file — rely on process.env */
+  }
+  return env;
+}
+
+const ENV = loadEnv();
+const SUPABASE_URL = ENV.VITE_SUPABASE_URL || ENV.SUPABASE_URL;
+const ANON_KEY = ENV.VITE_SUPABASE_PUBLISHABLE_KEY || ENV.SUPABASE_PUBLISHABLE_KEY || ENV.SUPABASE_ANON_KEY;
+const EMAIL = ENV.TEST_REALTIME_EMAIL;
+const PASSWORD = ENV.TEST_REALTIME_PASSWORD;
+
+const haveCreds = Boolean(SUPABASE_URL && ANON_KEY && EMAIL && PASSWORD);
+const describeLive = haveCreds ? describe : describe.skip;
+
+if (!haveCreds) {
+  console.warn(
+    "[realtime-devices] SKIPPED — set TEST_REALTIME_EMAIL & TEST_REALTIME_PASSWORD in .env to run the live device channel test.",
+  );
+}
 
 function makeClient(): SupabaseClient {
-  if (!config) throw new Error('Local realtime probe is not enabled');
-  return createClient(config.url, config.anonKey, {
+  return createClient(SUPABASE_URL!, ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
@@ -50,7 +79,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   ]);
 }
 
-describeLive("local-only device realtime channel (TEST_REALTIME_LOCAL=1)", () => {
+describeLive("live device realtime channel", () => {
   let dashboard: SupabaseClient;
   let device: SupabaseClient;
   let orgId: string;
@@ -62,8 +91,8 @@ describeLive("local-only device realtime channel (TEST_REALTIME_LOCAL=1)", () =>
 
     // Sign both clients in with the same operator session (authorizes the org topic).
     const { data: signIn, error: signErr } = await dashboard.auth.signInWithPassword({
-      email: config!.email,
-      password: config!.password,
+      email: EMAIL!,
+      password: PASSWORD!,
     });
     if (signErr || !signIn.session) throw signErr ?? new Error("sign-in failed");
     await device.auth.setSession({
@@ -73,7 +102,7 @@ describeLive("local-only device realtime channel (TEST_REALTIME_LOCAL=1)", () =>
 
     // Resolve org id: explicit env override, else the user's first membership,
     // else the org embedded in the JWT's app_metadata.
-    orgId = config!.orgId || "";
+    orgId = ENV.TEST_REALTIME_ORG_ID || "";
     if (!orgId) {
       const { data: members } = await dashboard
         .from("organization_members")

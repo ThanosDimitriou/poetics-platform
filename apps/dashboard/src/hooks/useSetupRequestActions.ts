@@ -2,9 +2,6 @@ import { useState, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { Pod, SetupRequest } from '@/types/pod';
 import { Experience } from '@/hooks/useExperiences';
-import { usePodActionFeedback } from '@/hooks/usePodActionFeedback';
-import { useOfflineScope } from '@/hooks/useOfflineScope';
-import { getOfflineQueue } from '@/lib/offlineQueue';
 
 interface UseSetupRequestActionsOptions {
   pods: Pod[];
@@ -20,21 +17,16 @@ interface UseSetupRequestActionsOptions {
 
 export function useSetupRequestActions({
   pods,
+  experiences,
   operatorName,
+  setupRequests,
+  updatePod,
   createRequest,
   acknowledgeRequest,
   completeRequest,
   cancelRequest,
 }: UseSetupRequestActionsOptions) {
   const { toast } = useToast();
-  const feedback = usePodActionFeedback();
-  const scope = useOfflineScope();
-  const saveStatus = useCallback((requestId: string, action: () => Promise<void>, title: string, description: string) => feedback(async () => {
-    await action();
-    const pending = getOfflineQueue(scope).some(m => m.entityId === requestId);
-    toast({ title: pending ? 'Setup change saved on this station' : title,
-      description: pending ? 'Pending server synchronization. No headset launch was sent.' : description });
-  }), [feedback, scope, toast]);
   const [setupRequestPod, setSetupRequestPod] = useState<Pod | null>(null);
   const [setupDialogInitialData, setSetupDialogInitialData] = useState<{ guestName: string; experience: string } | null>(null);
 
@@ -56,39 +48,70 @@ export function useSetupRequestActions({
     notes: string
   ) => {
     if (!setupRequestPod) return;
-    try {
-      await createRequest(
-        setupRequestPod.id,
-        guestName,
-        experience,
-        notes,
-        operatorName
-      );
-    } catch (error) {
-      toast({ title: 'Setup request could not be saved', variant: 'destructive' });
-      // The dialog awaits this handler and keeps its draft when submission fails.
-      throw error;
-    }
+    await createRequest(
+      setupRequestPod.id,
+      guestName,
+      experience,
+      notes,
+      operatorName
+    );
     toast({
-      title: navigator.onLine ? '📋 Setup Request Saved' : 'Setup request saved offline',
-      description: navigator.onLine ? `Request to set up ${guestName} at ${setupRequestPod.name}` : 'Pending sync when connected. Station managers have not received it yet.',
+      title: "📋 Setup Request Sent",
+      description: `Request to set up ${guestName} at ${setupRequestPod.name}`,
     });
   }, [setupRequestPod, createRequest, operatorName, toast]);
 
   const handleAcknowledgeRequest = useCallback(async (requestId: string) => {
-    await saveStatus(requestId, () => acknowledgeRequest(requestId, operatorName),
-      '👍 Request Acknowledged', "You've confirmed you're handling this setup");
-  }, [acknowledgeRequest, operatorName, saveStatus]);
+    await acknowledgeRequest(requestId, operatorName);
+    toast({
+      title: "👍 Request Acknowledged",
+      description: "You've confirmed you're handling this setup",
+    });
+  }, [acknowledgeRequest, operatorName, toast]);
 
   const handleCompleteRequest = useCallback(async (requestId: string) => {
-    await saveStatus(requestId, () => completeRequest(requestId, operatorName),
-      '✅ Setup marked complete', 'Setup request completed. No headset launch was sent.');
-  }, [completeRequest, operatorName, saveStatus]);
+    const request = setupRequests.find(r => r.id === requestId);
+    await completeRequest(requestId, operatorName);
+
+    if (request) {
+      const experience = experiences.find(e => e.name === request.experience);
+      const totalSeconds = experience
+        ? (experience.duration_minutes * 60 + experience.duration_seconds)
+        : 0;
+
+      const now = new Date();
+      const updates: Partial<Pod> = {
+        selected_experience: request.experience || undefined,
+        launch_state: 'launched',
+        launched_at: now.toISOString(),
+        launched_by: operatorName,
+        updated_by: operatorName,
+      };
+
+      if (totalSeconds > 0) {
+        updates.duration_minutes = experience!.duration_minutes;
+        updates.eta_end_at = new Date(now.getTime() + totalSeconds * 1000).toISOString();
+      } else {
+        updates.duration_minutes = null;
+        updates.eta_end_at = null;
+      }
+
+      updatePod(request.pod_id, updates);
+    }
+
+    toast({
+      title: "✅ Setup Complete",
+      description: "The guest has been seated and experience launched",
+    });
+  }, [completeRequest, operatorName, toast, setupRequests, experiences, updatePod]);
 
   const handleCancelRequest = useCallback(async (requestId: string) => {
-    await saveStatus(requestId, () => cancelRequest(requestId),
-      '❌ Request Cancelled', 'Setup request has been removed');
-  }, [cancelRequest, saveStatus]);
+    await cancelRequest(requestId);
+    toast({
+      title: "❌ Request Cancelled",
+      description: "Setup request has been removed",
+    });
+  }, [cancelRequest, toast]);
 
   const closeSetupDialog = useCallback(() => {
     setSetupRequestPod(null);

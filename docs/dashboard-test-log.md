@@ -1,9 +1,5 @@
 # Dashboard Test Log
 
-> Historical June snapshot. Current October verification and audit evidence lives
-> in [production-readiness.md](production-readiness.md). Do not use the counts below
-> as the current suite total.
-
 > Generated: 2026-06-21 | Runner: Vitest v3.2.6 | Environment: jsdom
 
 ---

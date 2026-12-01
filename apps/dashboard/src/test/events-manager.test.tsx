@@ -43,14 +43,10 @@ vi.mock('@/hooks/useEventExperiences', () => ({
 function createEvent(id: string, name: string, daysFromNow: number, overrides = {}) {
   const d = new Date();
   d.setDate(d.getDate() + daysFromNow);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const localDateStr = `${year}-${month}-${day}`;
   return {
     id,
     name,
-    event_date: localDateStr,
+    event_date: d.toISOString().slice(0, 10),
     start_time: '09:00',
     end_time: '21:00',
     slot_duration_minutes: 30,
@@ -74,7 +70,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{children}</MemoryRouter>
+      <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>
   );
 }

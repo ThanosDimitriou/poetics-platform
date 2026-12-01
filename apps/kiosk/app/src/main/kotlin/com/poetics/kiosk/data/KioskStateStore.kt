@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.poetics.kiosk.Constants
-import com.poetics.kiosk.domain.KioskState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -28,49 +27,45 @@ private val Context.store: DataStore<Preferences> by preferencesDataStore(
  * All reads are via Kotlin Flow for reactive observation.
  * All writes are suspend functions.
  */
-class KioskStateStore(private val store: DataStore<Preferences>) {
-    constructor(context: Context) : this(context.store)
+class KioskStateStore(private val context: Context) {
 
     private val armedKey = booleanPreferencesKey(Constants.PREF_KIOSK_ARMED)
     private val videoKey = stringPreferencesKey(Constants.PREF_ARMED_VIDEO)
     private val subtitlesKey = booleanPreferencesKey(Constants.PREF_SUBTITLES_ENABLED)
     private val introKey = booleanPreferencesKey(Constants.PREF_INTRO_ENABLED)
 
-    /** One snapshot per transaction: never combine independently emitted preference keys. */
-    val state: Flow<KioskState> = store.data.map { prefs ->
-        KioskState(
-            isArmed = prefs[armedKey] ?: false,
-            selectedVideo = prefs[videoKey],
-            subtitlesEnabled = prefs[subtitlesKey] ?: false,
-            introEnabled = prefs[introKey] ?: false,
-        )
+    /** Whether kiosk mode is currently armed. */
+    val isArmed: Flow<Boolean> = context.store.data.map { prefs ->
+        prefs[armedKey] ?: false
     }
 
-    /** Whether kiosk mode is currently armed. */
-    val isArmed: Flow<Boolean> = state.map { it.isArmed }
-
     /** The selected video file name (e.g. "echoes_of_the_deep.mp4"), or null. */
-    val selectedVideo: Flow<String?> = state.map { it.selectedVideo }
+    val selectedVideo: Flow<String?> = context.store.data.map { prefs ->
+        prefs[videoKey]
+    }
 
     /** Whether subtitles are enabled for the kiosk playback. */
-    val subtitlesEnabled: Flow<Boolean> = state.map { it.subtitlesEnabled }
+    val subtitlesEnabled: Flow<Boolean> = context.store.data.map { prefs ->
+        prefs[subtitlesKey] ?: false
+    }
 
     /** Whether intro video is enabled. */
-    val introEnabled: Flow<Boolean> = state.map { it.introEnabled }
+    val introEnabled: Flow<Boolean> = context.store.data.map { prefs ->
+        prefs[introKey] ?: false
+    }
 
     /** Arm kiosk mode with a specific video file and subtitle preference. */
-    suspend fun arm(videoFileName: String, enableSubtitles: Boolean = false, enableIntro: Boolean = false) {
-        store.edit { prefs ->
+    suspend fun arm(videoFileName: String, enableSubtitles: Boolean = false) {
+        context.store.edit { prefs ->
             prefs[videoKey] = videoFileName
             prefs[subtitlesKey] = enableSubtitles
-            prefs[introKey] = enableIntro
             prefs[armedKey] = true
         }
     }
 
     /** Disarm kiosk mode and clear the selected video. */
     suspend fun disarm() {
-        store.edit { prefs ->
+        context.store.edit { prefs ->
             prefs.remove(videoKey)
             prefs.remove(subtitlesKey)
             prefs.remove(armedKey)
@@ -79,21 +74,21 @@ class KioskStateStore(private val store: DataStore<Preferences>) {
 
     /** Update subtitle preference without changing other state. */
     suspend fun setSubtitlesEnabled(enabled: Boolean) {
-        store.edit { prefs ->
+        context.store.edit { prefs ->
             prefs[subtitlesKey] = enabled
         }
     }
 
     /** Update intro preference without changing other state. */
     suspend fun setIntroEnabled(enabled: Boolean) {
-        store.edit { prefs ->
+        context.store.edit { prefs ->
             prefs[introKey] = enabled
         }
     }
 
     /** Clear only the video selection (keep arm state unchanged). */
     suspend fun clearSelection() {
-        store.edit { prefs ->
+        context.store.edit { prefs ->
             prefs.remove(videoKey)
             prefs.remove(subtitlesKey)
         }

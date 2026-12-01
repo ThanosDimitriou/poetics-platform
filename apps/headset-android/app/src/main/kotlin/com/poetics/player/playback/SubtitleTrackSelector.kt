@@ -71,6 +71,11 @@ object SubtitleTrackSelector {
         return normalizedCandidate == requested || candidateBase == requestedBase
     }
 
-    private fun normalizeLanguageTag(value: String?): String? =
-        LanguageUtils.normalize(value, LanguageUtils.UNDETERMINED)
+    private fun normalizeLanguageTag(value: String?): String? {
+        return value
+            ?.trim()
+            ?.replace('_', '-')
+            ?.lowercase()
+            ?.takeUnless { it.isBlank() || it == "und" }
+    }
 }

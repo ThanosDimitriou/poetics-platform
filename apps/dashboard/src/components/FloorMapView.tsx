@@ -20,7 +20,6 @@ interface FloorMapViewProps {
   onPodClick: (pod: Pod) => void;
   onUpdatePosition: (id: string, x: number, y: number) => void;
   operatorMode: OperatorMode;
-  canEdit?: boolean;
   operatorName: string;
 }
 
@@ -37,10 +36,9 @@ export function FloorMapView({
   pods,
   onPodClick,
   onUpdatePosition,
-  operatorMode,
-  canEdit = operatorMode === 'central',
+  operatorMode
 }: FloorMapViewProps) {
-  const [requestedEditMode, setEditMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [scaleMarkers, setScaleMarkers] = useState(true);
   const [zoom, setZoom] = useState(1);
@@ -57,8 +55,7 @@ export function FloorMapView({
     setLengthInput(String(dimensions.lengthM));
   }, [dimensions.widthM, dimensions.lengthM]);
 
-  const isCentralMode = canEdit && operatorMode === 'central';
-  const editMode = isCentralMode && requestedEditMode;
+  const isCentralMode = operatorMode === 'central';
 
   // Derived room metrics.
   const { areaM2, capacity, aspectRatio, footprintWPct, footprintHPct, overCapacity } = useMemo(() => {
@@ -81,7 +78,6 @@ export function FloorMapView({
     parseFloat(lengthInput) !== dimensions.lengthM;
 
   const commitDimensions = useCallback(() => {
-    if (!isCentralMode) return;
     const w = parseFloat(widthInput);
     const l = parseFloat(lengthInput);
     if (isNaN(w) || isNaN(l) || w <= 0 || l <= 0) {
@@ -94,7 +90,7 @@ export function FloorMapView({
     const lengthM = Math.min(100, Math.round(l * 10) / 10);
     if (widthM === dimensions.widthM && lengthM === dimensions.lengthM) return;
     saveDimensions({ widthM, lengthM });
-  }, [isCentralMode, widthInput, lengthInput, dimensions.widthM, dimensions.lengthM, saveDimensions]);
+  }, [widthInput, lengthInput, dimensions.widthM, dimensions.lengthM, saveDimensions]);
 
   // Live drag/edit positions kept in local state so we DON'T hit the database
   // on every mousemove. Persisted to the DB only when a gesture completes.
@@ -105,17 +101,6 @@ export function FloorMapView({
   const mapRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
   const pendingPos = useRef<Pos | null>(null);
-
-  useEffect(() => {
-    if (isCentralMode) return;
-    setEditMode(false);
-    setDraggingId(null);
-    setSelectedId(null);
-    setLivePos(previous => Object.keys(previous).length ? {} : previous);
-    pendingPos.current = null;
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    rafRef.current = null;
-  }, [isCentralMode]);
 
   const handleExport = useCallback(
     (format: 'png' | 'pdf') => {
@@ -148,9 +133,9 @@ export function FloorMapView({
   // Commit a position to the database (called only on gesture end / nudge)
   const commit = useCallback(
     (id: string, x: number, y: number) => {
-      if (isCentralMode) onUpdatePosition(id, x, y);
+      onUpdatePosition(id, x, y);
     },
-    [onUpdatePosition, isCentralMode]
+    [onUpdatePosition]
   );
 
   const handleDragStart = useCallback(
@@ -177,7 +162,7 @@ export function FloorMapView({
 
   const handleDrag = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
-      if (!editMode || !draggingId || !mapRef.current) return;
+      if (!draggingId || !mapRef.current) return;
 
       const rect = mapRef.current.getBoundingClientRect();
       let clientX: number, clientY: number;
@@ -206,7 +191,7 @@ export function FloorMapView({
         });
       }
     },
-    [editMode, draggingId, snap]
+    [draggingId, snap]
   );
 
   // Keyboard nudge for the selected pod (edit mode only).

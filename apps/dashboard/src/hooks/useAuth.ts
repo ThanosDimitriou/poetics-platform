@@ -3,8 +3,6 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { OperatorMode } from '@/types/pod';
 import type { User, Session } from '@supabase/supabase-js';
-import { clearOfflineUserCache } from '@/lib/offlineQueue';
-import { useQueryClient } from '@tanstack/react-query';
 
 export type AppRole = 'super_admin' | 'admin' | 'station_manager';
 
@@ -38,7 +36,6 @@ function getOrganizationName(organizations: OrganizationMemberRow['organizations
 }
 
 export function useAuth() {
-  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isValidating, setIsValidating] = useState(true);
@@ -53,7 +50,6 @@ export function useAuth() {
   // otherwise reset membershipsLoaded and remount the entire dashboard
   // (skeleton flash + realtime/hook teardown) — i.e. the "constant reload" feel.
   const lastUserIdRef = useRef<string | null>(null);
-  const invalidateMembershipRequests = useCallback(() => { membershipRequestRef.current++; }, []);
 
 
   // Derive mode from role
@@ -232,12 +228,9 @@ export function useAuth() {
 
   // Listen for auth state changes — set up BEFORE getSession
   useEffect(() => {
-    let active = true;
-    let authEventVersion = 0;
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
-        if (!active || event === 'INITIAL_SESSION') return;
-        authEventVersion++;
+        if (event === 'INITIAL_SESSION') return;
         setSession(session);
         setUser(session?.user ?? null);
 
@@ -249,19 +242,14 @@ export function useAuth() {
           // so we skip the refetch to avoid flashing the dashboard skeleton and
           // tearing down every org-scoped hook and realtime channel.
           if (nextUserId !== lastUserIdRef.current) {
-            if (lastUserIdRef.current) clearOfflineUserCache(lastUserIdRef.current);
-            queryClient.clear();
             lastUserIdRef.current = nextUserId;
             setMembershipsLoaded(false);
             // Use setTimeout to avoid potential deadlock with Supabase auth
             setTimeout(() => {
-              if (active && lastUserIdRef.current === nextUserId) void fetchMemberships(nextUserId);
+              fetchMemberships(nextUserId);
             }, 0);
           }
         } else {
-          membershipRequestRef.current++;
-          if (lastUserIdRef.current) clearOfflineUserCache(lastUserIdRef.current);
-          queryClient.clear();
           lastUserIdRef.current = null;
           setMembership(null);
           setMemberships([]);
@@ -274,9 +262,7 @@ export function useAuth() {
     );
 
     // Then check existing session
-    const initialVersion = authEventVersion;
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!active || authEventVersion !== initialVersion) return;
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
@@ -292,8 +278,8 @@ export function useAuth() {
       setIsValidating(false);
     });
 
-    return () => { active = false; invalidateMembershipRequests(); subscription.unsubscribe(); };
-  }, [fetchMemberships, queryClient, invalidateMembershipRequests]);
+    return () => subscription.unsubscribe();
+  }, [fetchMemberships]);
 
   const login = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -336,15 +322,12 @@ export function useAuth() {
 
 
   const logout = useCallback(async () => {
-    membershipRequestRef.current++;
-    if (lastUserIdRef.current) clearOfflineUserCache(lastUserIdRef.current);
-    queryClient.clear();
     localStorage.removeItem('poetics_active_org');
     setMembership(null);
     setMemberships([]);
     setNeedsOrgSelection(false);
     await supabase.auth.signOut();
-  }, [queryClient]);
+  }, []);
 
   const isAuthenticated = !!session && !!user;
   const needsModeSelection = isAuthenticated && !membership && !needsOrgSelection;
