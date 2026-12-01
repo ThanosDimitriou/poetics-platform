@@ -14,39 +14,39 @@ type Cell = { kind: "slot"; label: string; sub: string; tone: "filled" | "walkin
 const GRID: Cell[][] = [
   // Pod 3
   [
-    { kind: "slot", label: "M. Iliadis", sub: "Alyx", tone: "filled" },
-    { kind: "slot", label: "K. Petrou", sub: "Moss", tone: "filled" },
+    { kind: "slot", label: "M. Iliadis", sub: "Aurora", tone: "filled" },
+    { kind: "slot", label: "K. Petrou", sub: "Lighthouse", tone: "filled" },
     { kind: "empty" },
-    { kind: "slot", label: "Walk-in", sub: "Beat Saber", tone: "walkin" },
-    { kind: "slot", label: "A. Roussos", sub: "Asgard", tone: "filled" },
+    { kind: "slot", label: "Walk-in", sub: "The Deep", tone: "walkin" },
+    { kind: "slot", label: "A. Roussos", sub: "Orchard", tone: "filled" },
     { kind: "empty" },
   ],
   // Pod 6
   [
     { kind: "blocked" },
-    { kind: "slot", label: "L. Costa", sub: "Pistol Whip", tone: "filled" },
-    { kind: "slot", label: "N. Kara", sub: "Superhot", tone: "filled" },
-    { kind: "slot", label: "S. Vlahos", sub: "Moss II", tone: "filled" },
+    { kind: "slot", label: "L. Costa", sub: "Orbit", tone: "filled" },
+    { kind: "slot", label: "N. Kara", sub: "Rivers", tone: "filled" },
+    { kind: "slot", label: "S. Vlahos", sub: "Night Train", tone: "filled" },
     { kind: "empty" },
-    { kind: "slot", label: "Walk-in", sub: "Job Sim", tone: "walkin" },
+    { kind: "slot", label: "Walk-in", sub: "Paper Cities", tone: "walkin" },
   ],
   // Pod 7
   [
-    { kind: "slot", label: "P. Mavros", sub: "Alyx", tone: "filled" },
+    { kind: "slot", label: "P. Mavros", sub: "Aurora", tone: "filled" },
     { kind: "empty" },
-    { kind: "slot", label: "E. Drosos", sub: "Vacation Sim", tone: "filled" },
-    { kind: "slot", label: "T. Lambros", sub: "Beat Saber", tone: "filled" },
-    { kind: "slot", label: "K. Iordanou", sub: "Asgard", tone: "filled" },
+    { kind: "slot", label: "E. Drosos", sub: "Silent Reef", tone: "filled" },
+    { kind: "slot", label: "T. Lambros", sub: "The Deep", tone: "filled" },
+    { kind: "slot", label: "K. Iordanou", sub: "Orchard", tone: "filled" },
     { kind: "blocked" },
   ],
   // Pod 8
   [
-    { kind: "slot", label: "G. Argyros", sub: "Pistol Whip", tone: "filled" },
-    { kind: "slot", label: "Walk-in", sub: "Moss", tone: "walkin" },
-    { kind: "slot", label: "M. Vassiliou", sub: "Superhot", tone: "filled" },
+    { kind: "slot", label: "G. Argyros", sub: "Orbit", tone: "filled" },
+    { kind: "slot", label: "Walk-in", sub: "Lighthouse", tone: "walkin" },
+    { kind: "slot", label: "M. Vassiliou", sub: "Rivers", tone: "filled" },
     { kind: "empty" },
-    { kind: "slot", label: "D. Konstas", sub: "Alyx", tone: "filled" },
-    { kind: "slot", label: "I. Galanis", sub: "Moss II", tone: "filled" },
+    { kind: "slot", label: "D. Konstas", sub: "Aurora", tone: "filled" },
+    { kind: "slot", label: "I. Galanis", sub: "Night Train", tone: "filled" },
   ],
 ];
 

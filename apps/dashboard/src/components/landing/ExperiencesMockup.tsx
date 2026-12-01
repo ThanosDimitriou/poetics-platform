@@ -5,12 +5,12 @@ import { Film, Clock, Plus } from "lucide-react";
  * Experiences mockup — mirrors ExperiencesManager list/card UI.
  */
 const EXPERIENCES = [
-  { name: "Half-Life: Alyx", duration: 12, active: true, color: "from-primary to-primary/30" },
-  { name: "Moss", duration: 10, active: true, color: "from-emerald-500 to-emerald-500/30" },
-  { name: "Beat Saber", duration: 8, active: true, color: "from-pink-500 to-pink-500/30" },
-  { name: "Pistol Whip", duration: 9, active: true, color: "from-amber-500 to-amber-500/30" },
-  { name: "Asgard's Wrath", duration: 15, active: false, color: "from-violet-500 to-violet-500/30" },
-  { name: "Superhot VR", duration: 8, active: true, color: "from-rose-500 to-rose-500/30" },
+  { name: "Beneath the Aurora", duration: 12, active: true, color: "from-primary to-primary/30" },
+  { name: "The Last Lighthouse", duration: 10, active: true, color: "from-emerald-500 to-emerald-500/30" },
+  { name: "Echoes of the Deep", duration: 8, active: true, color: "from-pink-500 to-pink-500/30" },
+  { name: "Letters from Orbit", duration: 9, active: true, color: "from-amber-500 to-amber-500/30" },
+  { name: "The Glass Orchard", duration: 15, active: false, color: "from-violet-500 to-violet-500/30" },
+  { name: "Where Rivers Sleep", duration: 8, active: true, color: "from-rose-500 to-rose-500/30" },
 ];
 
 export function ExperiencesMockup() {

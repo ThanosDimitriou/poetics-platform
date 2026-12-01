@@ -8,9 +8,9 @@ import { PoeticsPodsSvg } from "@/components/PoeticsPodsSvg";
  */
 export function MobileMockup() {
   const requests = [
-    { name: "M. Iliadis", pod: "Pod 3", film: "Half-Life: Alyx", status: "pending", time: "in 2 min" },
-    { name: "Walk-in", pod: "Pod 6", film: "Beat Saber", status: "pending", time: "now" },
-    { name: "L. Costa", pod: "Pod 7", film: "Moss II", status: "ack", time: "5 min ago" },
+    { name: "M. Iliadis", pod: "Pod 3", film: "Beneath the Aurora", status: "pending", time: "in 2 min" },
+    { name: "Walk-in", pod: "Pod 6", film: "Echoes of the Deep", status: "pending", time: "now" },
+    { name: "L. Costa", pod: "Pod 7", film: "Night Train North", status: "ack", time: "5 min ago" },
   ];
 
   return (
