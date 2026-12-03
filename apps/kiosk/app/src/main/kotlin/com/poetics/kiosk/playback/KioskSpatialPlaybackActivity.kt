@@ -338,7 +338,9 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
                             countedCurrentRun = false
                             val pending = pendingMainItem
                             if (pending == null) {
-                                player.seekTo(0L); player.playWhenReady = true; return
+                                player.playWhenReady = false
+                                player.pause()
+                                return
                             }
                             player.stop()
                             player.clearMediaItems()
@@ -362,10 +364,12 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
                             player.playWhenReady = true
                         } else {
-                            // Main ended — loop main only (intro not replayed)
-                            countedCurrentRun = false
-                            player.seekTo(0L)
-                            player.playWhenReady = true
+                            // Main ended — stop playback (do not loop). Next visitor wake (onResume) restarts from beginning.
+                            Log.i(TAG, "Main playback ended — stopping (no loop)")
+                            player.playWhenReady = false
+                            player.pause()
+                            currentSubtitleText = ""
+                            applySubtitleText("")
                         }
                     }
                 }

@@ -28,6 +28,7 @@ import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import com.poetics.kiosk.domain.FilmPlaybackStats
 import com.poetics.kiosk.domain.KioskManager
 import com.poetics.kiosk.domain.PlaybackAnalyticsSummary
+import com.poetics.kiosk.domain.WeekWindowMode
 import com.poetics.kiosk.domain.toSummary
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.SubtitleResolver
@@ -58,6 +59,7 @@ fun AdminScreen(
     val analyticsData by analyticsStore.data.collectAsState()
     val videoFiles = remember { VideoFileProvider.listVideos() }
     var activeTab by remember { mutableStateOf(AdminTab.CONTROLS) }
+    var weekMode by remember { mutableStateOf(WeekWindowMode.ROLLING_7D) }
     var selectedVideo by remember { mutableStateOf(kioskState.selectedVideo ?: "") }
     var subtitlesEnabled by remember { mutableStateOf(kioskState.subtitlesEnabled) }
     var introEnabled by remember { mutableStateOf(kioskState.introEnabled) }
@@ -67,8 +69,8 @@ fun AdminScreen(
         analyticsStore.refresh()
     }
 
-    val analyticsSummary = remember(analyticsData, videoFiles) {
-        analyticsData.toSummary(LocalDate.now(), videoFiles)
+    val analyticsSummary = remember(analyticsData, videoFiles, weekMode) {
+        analyticsData.toSummary(LocalDate.now(), videoFiles, weekMode)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(PoeticsColors.Background)) {
@@ -144,6 +146,16 @@ fun AdminScreen(
             if (activeTab == AdminTab.ANALYTICS) {
                 AnalyticsSection(
                     summary = analyticsSummary,
+                    weekMode = weekMode,
+                    onWeekModeChange = { weekMode = it },
+                    onExportCsv = {
+                        val file = analyticsStore.exportCsv(
+                            outputDir = File(Constants.VIDEO_DIR),
+                            knownVideos = videoFiles,
+                            weekMode = weekMode,
+                        )
+                        feedback = "Exported ${file.absolutePath}"
+                    },
                     onResetFilm = { fileName ->
                         analyticsStore.resetFilm(fileName)
                         feedback = "Reset counter for $fileName"
@@ -421,6 +433,9 @@ fun AdminScreen(
 @Composable
 private fun AnalyticsSection(
     summary: PlaybackAnalyticsSummary,
+    weekMode: WeekWindowMode,
+    onWeekModeChange: (WeekWindowMode) -> Unit,
+    onExportCsv: () -> Unit,
     onResetFilm: (String) -> Unit,
     onResetAll: () -> Unit,
 ) {
@@ -439,7 +454,7 @@ private fun AnalyticsSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             KpiCard(label = "TODAY", value = summary.totalToday, modifier = Modifier.weight(1f))
-            KpiCard(label = "THIS WEEK (7D)", value = summary.totalWeek, modifier = Modifier.weight(1f))
+            KpiCard(label = weekMode.kpiLabel, value = summary.totalWeek, modifier = Modifier.weight(1f))
             KpiCard(label = "OVERALL", value = summary.totalOverall, modifier = Modifier.weight(1f))
         }
 
@@ -451,13 +466,51 @@ private fun AnalyticsSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle("VIEWS PER FILM")
-            OutlinedButton(
-                onClick = { showResetAllConfirm = true },
-                enabled = summary.totalOverall > 0,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = PoeticsColors.Error),
-                shape = RoundedCornerShape(10.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Reset All Counters", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(PoeticsColors.Surface)
+                        .border(0.5.dp, PoeticsColors.Border, RoundedCornerShape(8.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    WeekWindowMode.entries.forEach { mode ->
+                        val selected = mode == weekMode
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (selected) PoeticsColors.CobaltGlow else PoeticsColors.Transparent)
+                                .clickable { onWeekModeChange(mode) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = mode.toggleLabel,
+                                color = if (selected) PoeticsColors.Cobalt else PoeticsColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onExportCsv,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PoeticsColors.Cobalt),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Export CSV", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                OutlinedButton(
+                    onClick = { showResetAllConfirm = true },
+                    enabled = summary.totalOverall > 0,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PoeticsColors.Error),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Reset All Counters", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
 
