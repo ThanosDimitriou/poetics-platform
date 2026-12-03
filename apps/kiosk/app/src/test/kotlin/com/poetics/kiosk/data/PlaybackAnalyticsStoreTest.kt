@@ -2,6 +2,8 @@ package com.poetics.kiosk.data
 
 import com.poetics.kiosk.Constants
 import com.poetics.kiosk.domain.PlaybackAnalyticsData
+import com.poetics.kiosk.domain.WeekWindowMode
+import com.poetics.kiosk.domain.toCsv
 import com.poetics.kiosk.domain.toSummary
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -63,7 +65,7 @@ class PlaybackAnalyticsStoreTest {
             ),
         )
 
-        val summary = data.toSummary(today)
+        val summary = data.toSummary(today, weekMode = WeekWindowMode.ROLLING_7D)
         val film = summary.films.single()
         assertEquals(2, film.today)
         assertEquals(5, film.week)
@@ -71,6 +73,29 @@ class PlaybackAnalyticsStoreTest {
         assertEquals(2, summary.totalToday)
         assertEquals(5, summary.totalWeek)
         assertEquals(10, summary.totalOverall)
+    }
+
+    @Test
+    fun `calendar week mode counts Monday through today and excludes previous Sunday`() {
+        // 2026-12-03 is a Thursday; Monday of that week is 2026-11-30; previous Sunday is 2026-11-29.
+        val thursday = LocalDate.of(2026, 12, 3)
+        val data = PlaybackAnalyticsData(
+            films = mapOf(
+                "film_cal.mp4" to mapOf(
+                    "2026-12-03" to 2, // Thursday (today)
+                    "2026-11-30" to 3, // Monday (included in calendar week & rolling 7D)
+                    "2026-11-29" to 4, // Previous Sunday (excluded from calendar week, included in rolling 7D)
+                ),
+            ),
+        )
+
+        val calSummary = data.toSummary(thursday, weekMode = WeekWindowMode.CALENDAR_WEEK)
+        assertEquals(2, calSummary.totalToday)
+        assertEquals(5, calSummary.totalWeek)
+        assertEquals(9, calSummary.totalOverall)
+
+        val rollingSummary = data.toSummary(thursday, weekMode = WeekWindowMode.ROLLING_7D)
+        assertEquals(9, rollingSummary.totalWeek)
     }
 
     @Test
@@ -205,5 +230,38 @@ class PlaybackAnalyticsStoreTest {
         assertEquals(0, store.summary().totalOverall)
         store.recordPlay("recovered.mp4")
         assertEquals(1, store.summary().totalOverall)
+    }
+
+    @Test
+    fun `toCsv formats header rows and escapes commas and quotes`() {
+        val today = LocalDate.of(2026, 12, 3)
+        val data = PlaybackAnalyticsData(
+            films = mapOf(
+                "simple.mp4" to mapOf(today.toString() to 3),
+                "act 1, \"prologue\".mp4" to mapOf(today.toString() to 1),
+            ),
+        )
+        val csv = data.toSummary(today).toCsv()
+        val expected = buildString {
+            append("film,today,week,overall\n")
+            append("simple.mp4,3,3,3\n")
+            append("\"act 1, \"\"prologue\"\".mp4\",1,1,1\n")
+        }
+        assertEquals(expected, csv)
+    }
+
+    @Test
+    fun `exportCsv writes dated csv file to output directory`(
+        @TempDir tempDir: Path,
+        @TempDir exportDir: Path,
+    ) {
+        val clock = MutableClock(LocalDate.of(2026, 12, 3))
+        val store = PlaybackAnalyticsStore(tempDir.toFile(), clock)
+        store.recordPlay("genesis_360.mp4")
+
+        val exported = store.exportCsv(exportDir.toFile())
+        assertEquals("analytics_2026-12-03.csv", exported.name)
+        assertTrue(exported.exists())
+        assertEquals("film,today,week,overall\ngenesis_360.mp4,1,1,1\n", exported.readText())
     }
 }

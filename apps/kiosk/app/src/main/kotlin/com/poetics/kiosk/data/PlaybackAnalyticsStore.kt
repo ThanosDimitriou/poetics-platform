@@ -5,6 +5,8 @@ import android.util.Log
 import com.poetics.kiosk.Constants
 import com.poetics.kiosk.domain.PlaybackAnalyticsData
 import com.poetics.kiosk.domain.PlaybackAnalyticsSummary
+import com.poetics.kiosk.domain.WeekWindowMode
+import com.poetics.kiosk.domain.toCsv
 import com.poetics.kiosk.domain.toSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -100,9 +102,43 @@ class PlaybackAnalyticsStore(
         _data.value = withFileLock { readLocked() }
     }
 
-    /** Compute summary for today using [clock] and [knownVideos]. */
-    fun summary(knownVideos: List<String> = emptyList()): PlaybackAnalyticsSummary {
-        return _data.value.toSummary(LocalDate.now(clock), knownVideos)
+    /** Compute summary for today using [clock], [knownVideos], and [weekMode]. */
+    fun summary(
+        knownVideos: List<String> = emptyList(),
+        weekMode: WeekWindowMode = WeekWindowMode.ROLLING_7D,
+    ): PlaybackAnalyticsSummary {
+        return _data.value.toSummary(LocalDate.now(clock), knownVideos, weekMode)
+    }
+
+    /**
+     * Export current summary as `analytics_<YYYY-MM-DD>.csv` into [outputDir].
+     * Falls back to [storageDir] if [outputDir] cannot be created or written.
+     */
+    fun exportCsv(
+        outputDir: File,
+        knownVideos: List<String> = emptyList(),
+        weekMode: WeekWindowMode = WeekWindowMode.ROLLING_7D,
+    ): File {
+        val today = LocalDate.now(clock)
+        val csv = summary(knownVideos, weekMode).toCsv()
+        val fileName = "analytics_${today}.csv"
+
+        val targetDir = runCatching {
+            if (!outputDir.exists()) outputDir.mkdirs()
+            if (outputDir.isDirectory && outputDir.canWrite()) outputDir else storageDir
+        }.getOrElse { storageDir }
+
+        if (!targetDir.exists()) targetDir.mkdirs()
+        val targetFile = File(targetDir, fileName)
+        return try {
+            targetFile.writeText(csv, Charsets.UTF_8)
+            targetFile
+        } catch (_: Exception) {
+            if (!storageDir.exists()) storageDir.mkdirs()
+            val fallbackFile = File(storageDir, fileName)
+            fallbackFile.writeText(csv, Charsets.UTF_8)
+            fallbackFile
+        }
     }
 
     private fun <T> withFileLock(block: () -> T): T {

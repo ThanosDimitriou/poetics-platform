@@ -2,7 +2,17 @@ package com.poetics.kiosk.domain
 
 import com.poetics.kiosk.Constants
 import kotlinx.serialization.Serializable
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * Windowing mode for the "Week" column and KPI card.
+ */
+enum class WeekWindowMode(val toggleLabel: String, val kpiLabel: String) {
+    ROLLING_7D("7D", "THIS WEEK (7D)"),
+    CALENDAR_WEEK("Mon–Sun", "THIS WEEK (MON–SUN)"),
+}
 
 /**
  * Persistent daily playback counts per film.
@@ -33,11 +43,13 @@ data class PlaybackAnalyticsSummary(
     val totalWeek: Int,
     val totalOverall: Int,
     val films: List<FilmPlaybackStats>,
+    val weekMode: WeekWindowMode = WeekWindowMode.ROLLING_7D,
 )
 
 /**
- * Compute per-film and overall totals for [today], rolling 7-day [week]
- * (`[today.minusDays(6)..today]`), and [overall].
+ * Compute per-film and overall totals for [today], [weekMode]
+ * (`ROLLING_7D`: `[today.minusDays(6)..today]`, `CALENDAR_WEEK`: `[Monday..today]`),
+ * and [overall].
  *
  * Merges recorded films with [knownVideos] (excluding [Constants.INTRO_VIDEO_NAME])
  * and sorts by `overall` descending, then `videoFileName` ascending.
@@ -45,9 +57,13 @@ data class PlaybackAnalyticsSummary(
 fun PlaybackAnalyticsData.toSummary(
     today: LocalDate,
     knownVideos: List<String> = emptyList(),
+    weekMode: WeekWindowMode = WeekWindowMode.ROLLING_7D,
 ): PlaybackAnalyticsSummary {
     val todayStr = today.toString()
-    val weekStart = today.minusDays(6)
+    val weekStart = when (weekMode) {
+        WeekWindowMode.ROLLING_7D -> today.minusDays(6)
+        WeekWindowMode.CALENDAR_WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    }
 
     val allNames = (films.keys + knownVideos)
         .asSequence()
@@ -85,5 +101,31 @@ fun PlaybackAnalyticsData.toSummary(
         totalWeek = stats.sumOf { it.week },
         totalOverall = stats.sumOf { it.overall },
         films = stats,
+        weekMode = weekMode,
     )
+}
+
+/**
+ * Format [PlaybackAnalyticsSummary] as RFC-4180 CSV with header `film,today,week,overall`.
+ */
+fun PlaybackAnalyticsSummary.toCsv(): String {
+    val sb = StringBuilder()
+    sb.append("film,today,week,overall\n")
+    for (film in films) {
+        sb.append(csvEscape(film.videoFileName))
+            .append(',')
+            .append(film.today)
+            .append(',')
+            .append(film.week)
+            .append(',')
+            .append(film.overall)
+            .append('\n')
+    }
+    return sb.toString()
+}
+
+private fun csvEscape(field: String): String {
+    val needsQuotes = field.contains(',') || field.contains('"') || field.contains('\n') || field.contains('\r')
+    if (!needsQuotes) return field
+    return "\"" + field.replace("\"", "\"\"") + "\""
 }
