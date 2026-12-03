@@ -305,10 +305,10 @@ class KioskPlaybackEngine(
                             exo.prepare()
                             exo.playWhenReady = true
                         } else {
-                            Log.i(TAG, "Playback ended — looping from start")
-                            countedCurrentFlatRun = false
-                            exo.seekTo(0L)
-                            exo.play()
+                            Log.i(TAG, "Playback ended — stopping (no loop)")
+                            exo.playWhenReady = false
+                            exo.pause()
+                            _playbackState.value = PlaybackState.FINISHED
                         }
                     }
                     Player.STATE_IDLE -> { /* transient */ }
