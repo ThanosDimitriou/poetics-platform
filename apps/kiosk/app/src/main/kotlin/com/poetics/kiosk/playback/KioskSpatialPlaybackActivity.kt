@@ -28,6 +28,7 @@ import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.*
 import com.meta.spatial.vr.VRFeature
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.tan
@@ -35,6 +36,7 @@ import kotlin.math.tan
 class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     private var exoPlayer: ExoPlayer? = null
+    private lateinit var analyticsStore: PlaybackAnalyticsStore
     private var videoPanelEntity: Entity? = null
     private var stereoPanelEntity: Entity? = null
     private var subtitlePanelEntity: Entity? = null
@@ -84,6 +86,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        analyticsStore = PlaybackAnalyticsStore(applicationContext)
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         Log.i(TAG, "onCreate — instance=${this.hashCode()} taskId=${taskId}")
         processIntent(intent)
@@ -133,6 +136,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
             val introFmt = introFormat ?: VideoFormat(VideoProjection.EQUIRECT_360, VideoStereoMode.MONO)
             val targetPanel = panelIdFor(introFmt)
             introPlayed = false      // pendingMainItem is still set from onSurfaceReady
+            countedCurrentRun = false
             p.stop()
             p.clearMediaItems()
             // Prepare the intro and seek to 0 BEFORE switching panels,
@@ -149,6 +153,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         } else {
             // No intro configured — seek to start of main video
             Log.i(TAG, "Headset woke — seeking to start of main")
+            countedCurrentRun = false
             currentSurface?.let { p.setVideoSurface(it) }
             p.seekTo(0L)
             if (!p.isPlaying) p.play()
@@ -263,6 +268,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     // prefetch from decoding the main video's first keyframe while the intro is playing,
     // which was the root cause of the frame flash (issue B) regardless of video format.
     private var introPlayed: Boolean = true
+    private var countedCurrentRun: Boolean = false
+    private var currentVideoFileName: String? = null
     private var pendingMainItem: MediaItem? = null
     private var introFormat: VideoFormat? = null
     private var mainFormat: VideoFormat = VideoFormat.FLAT_2D
@@ -276,6 +283,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         val videoFileName = intent.getStringExtra(EXTRA_VIDEO_FILE_NAME) ?: return
         val videoFile = File(Constants.VIDEO_DIR, videoFileName)
         if (!videoFile.exists()) return
+        currentVideoFileName = videoFileName
+        countedCurrentRun = false
         val subtitlesEnabled = intent.getBooleanExtra(EXTRA_SUBTITLES_ENABLED, false)
         val introFileName = intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
 
@@ -317,11 +326,16 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
             exoPlayer = player
             player.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY && player.playWhenReady && introPlayed && !countedCurrentRun) {
+                        currentVideoFileName?.let { analyticsStore.recordPlay(it) }
+                        countedCurrentRun = true
+                    }
                     if (state == Player.STATE_ENDED) {
                         if (!introPlayed) {
                             // Intro ended — stop decoder to flush prefetch buffer, then
                             // load main from position 0. No flash regardless of format.
                             introPlayed = true
+                            countedCurrentRun = false
                             val pending = pendingMainItem
                             if (pending == null) {
                                 player.seekTo(0L); player.playWhenReady = true; return
@@ -349,6 +363,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
                             player.playWhenReady = true
                         } else {
                             // Main ended — loop main only (intro not replayed)
+                            countedCurrentRun = false
                             player.seekTo(0L)
                             player.playWhenReady = true
                         }

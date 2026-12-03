@@ -18,12 +18,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poetics.kiosk.Constants
 import com.poetics.kiosk.R
+import com.poetics.kiosk.data.PlaybackAnalyticsStore
+import com.poetics.kiosk.domain.FilmPlaybackStats
 import com.poetics.kiosk.domain.KioskManager
+import com.poetics.kiosk.domain.PlaybackAnalyticsSummary
+import com.poetics.kiosk.domain.toSummary
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.SubtitleResolver
 import com.poetics.kiosk.playback.VideoFileProvider
@@ -31,6 +36,12 @@ import com.poetics.kiosk.playback.VideoFormat
 import com.poetics.kiosk.ui.theme.PoeticsColors
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.LocalDate
+
+private enum class AdminTab(val label: String) {
+    CONTROLS("Controls"),
+    ANALYTICS("Analytics"),
+}
 
 /**
  * Full-screen kiosk admin panel — Poetics design system, two-column layout.
@@ -39,15 +50,26 @@ import java.io.File
 fun AdminScreen(
     kioskManager: KioskManager,
     playbackEngine: KioskPlaybackEngine,
+    analyticsStore: PlaybackAnalyticsStore,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val kioskState by kioskManager.state.collectAsState()
+    val analyticsData by analyticsStore.data.collectAsState()
     val videoFiles = remember { VideoFileProvider.listVideos() }
+    var activeTab by remember { mutableStateOf(AdminTab.CONTROLS) }
     var selectedVideo by remember { mutableStateOf(kioskState.selectedVideo ?: "") }
     var subtitlesEnabled by remember { mutableStateOf(kioskState.subtitlesEnabled) }
     var introEnabled by remember { mutableStateOf(kioskState.introEnabled) }
     var feedback by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(activeTab) {
+        analyticsStore.refresh()
+    }
+
+    val analyticsSummary = remember(analyticsData, videoFiles) {
+        analyticsData.toSummary(LocalDate.now(), videoFiles)
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(PoeticsColors.Background)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -60,16 +82,47 @@ fun AdminScreen(
                             colors = listOf(PoeticsColors.Surface, PoeticsColors.Background)
                         )
                     )
-                    .padding(horizontal = 28.dp, vertical = 20.dp),
+                    .padding(horizontal = 28.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.poetics_kiosk_logo),
-                    contentDescription = "Poetics Kiosk",
-                    modifier = Modifier.height(22.dp),
-                    contentScale = ContentScale.Fit,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.poetics_kiosk_logo),
+                        contentDescription = "Poetics Kiosk",
+                        modifier = Modifier.height(22.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PoeticsColors.Surface)
+                            .border(0.5.dp, PoeticsColors.Border, RoundedCornerShape(10.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AdminTab.entries.forEach { tab ->
+                            val selected = tab == activeTab
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) PoeticsColors.CobaltGlow else PoeticsColors.Transparent)
+                                    .clickable { activeTab = tab }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) PoeticsColors.Cobalt else PoeticsColors.TextSecondary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
                 TextButton(onClick = onDismiss) {
                     Text("Close", color = PoeticsColors.Cobalt, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 }
@@ -88,13 +141,26 @@ fun AdminScreen(
                 }
             }
 
-            // ── Status card ─────────────────────────────
-            Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)) {
-                StatusCard(kioskState)
-            }
+            if (activeTab == AdminTab.ANALYTICS) {
+                AnalyticsSection(
+                    summary = analyticsSummary,
+                    onResetFilm = { fileName ->
+                        analyticsStore.resetFilm(fileName)
+                        feedback = "Reset counter for $fileName"
+                    },
+                    onResetAll = {
+                        analyticsStore.resetAll()
+                        feedback = "Playback counters reset"
+                    },
+                )
+            } else {
+                // ── Status card ─────────────────────────────
+                Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)) {
+                    StatusCard(kioskState)
+                }
 
-            // ── Two-column body ─────────────────────────
-            Row(
+                // ── Two-column body ─────────────────────────
+                Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 24.dp)
@@ -344,6 +410,268 @@ fun AdminScreen(
                         }
                     }
                 }
+            }
+            }
+        }
+    }
+}
+
+// ── Analytics Section ──────────────────────────────────────────
+
+@Composable
+private fun AnalyticsSection(
+    summary: PlaybackAnalyticsSummary,
+    onResetFilm: (String) -> Unit,
+    onResetAll: () -> Unit,
+) {
+    var pendingResetFilm by remember { mutableStateOf<String?>(null) }
+    var showResetAllConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+    ) {
+        // KPI summary row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            KpiCard(label = "TODAY", value = summary.totalToday, modifier = Modifier.weight(1f))
+            KpiCard(label = "THIS WEEK (7D)", value = summary.totalWeek, modifier = Modifier.weight(1f))
+            KpiCard(label = "OVERALL", value = summary.totalOverall, modifier = Modifier.weight(1f))
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionTitle("VIEWS PER FILM")
+            OutlinedButton(
+                onClick = { showResetAllConfirm = true },
+                enabled = summary.totalOverall > 0,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = PoeticsColors.Error),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("Reset All Counters", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (summary.films.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(PoeticsColors.SurfaceVariant)
+                    .border(0.5.dp, PoeticsColors.Border, RoundedCornerShape(14.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No playback activity recorded yet.",
+                    color = PoeticsColors.TextTertiary,
+                    fontSize = 14.sp,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(PoeticsColors.Surface.copy(alpha = 0.4f))
+                    .border(0.5.dp, PoeticsColors.Border, RoundedCornerShape(14.dp)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PoeticsColors.Surface)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "FILM",
+                        color = PoeticsColors.TextTertiary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AnalyticsHeaderCell("TODAY")
+                    AnalyticsHeaderCell("WEEK")
+                    AnalyticsHeaderCell("OVERALL")
+                    Spacer(modifier = Modifier.width(64.dp))
+                }
+                HorizontalDivider(color = PoeticsColors.Border, thickness = 0.5.dp)
+
+                summary.films.forEachIndexed { index, film ->
+                    FilmAnalyticsRow(
+                        film = film,
+                        onResetClick = { pendingResetFilm = film.videoFileName },
+                    )
+                    if (index < summary.films.lastIndex) {
+                        HorizontalDivider(
+                            color = PoeticsColors.Border,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    pendingResetFilm?.let { filmName ->
+        AlertDialog(
+            onDismissRequest = { pendingResetFilm = null },
+            containerColor = PoeticsColors.Surface,
+            titleContentColor = PoeticsColors.TextPrimary,
+            textContentColor = PoeticsColors.TextSecondary,
+            title = { Text("Reset Film Counter?") },
+            text = { Text("Clear all recorded views (today, week, and overall) for \"$filmName\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onResetFilm(filmName)
+                        pendingResetFilm = null
+                    },
+                ) {
+                    Text("Reset", color = PoeticsColors.Error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResetFilm = null }) {
+                    Text("Cancel", color = PoeticsColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showResetAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetAllConfirm = false },
+            containerColor = PoeticsColors.Surface,
+            titleContentColor = PoeticsColors.TextPrimary,
+            textContentColor = PoeticsColors.TextSecondary,
+            title = { Text("Reset All Counters?") },
+            text = { Text("This will clear all recorded playback counts across every film.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onResetAll()
+                        showResetAllConfirm = false
+                    },
+                ) {
+                    Text("Reset All", color = PoeticsColors.Error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetAllConfirm = false }) {
+                    Text("Cancel", color = PoeticsColors.TextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun KpiCard(label: String, value: Int, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(PoeticsColors.Surface)
+            .border(0.5.dp, PoeticsColors.Border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = label,
+            color = PoeticsColors.TextTertiary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.5.sp,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = value.toString(),
+            color = PoeticsColors.TextPrimary,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun AnalyticsHeaderCell(text: String) {
+    Text(
+        text = text,
+        color = PoeticsColors.TextTertiary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.End,
+        modifier = Modifier.width(68.dp),
+    )
+}
+
+@Composable
+private fun FilmAnalyticsRow(
+    film: FilmPlaybackStats,
+    onResetClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = film.videoFileName,
+            color = PoeticsColors.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = film.today.toString(),
+            color = PoeticsColors.Cobalt,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(68.dp),
+        )
+        Text(
+            text = film.week.toString(),
+            color = PoeticsColors.TextPrimary,
+            fontSize = 14.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(68.dp),
+        )
+        Text(
+            text = film.overall.toString(),
+            color = PoeticsColors.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(68.dp),
+        )
+        Box(
+            modifier = Modifier.width(64.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            TextButton(
+                onClick = onResetClick,
+                enabled = film.overall > 0,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "Reset",
+                    color = if (film.overall > 0) PoeticsColors.Error else PoeticsColors.TextTertiary,
+                    fontSize = 12.sp,
+                )
             }
         }
     }

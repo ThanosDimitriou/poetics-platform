@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import com.poetics.kiosk.domain.KioskManager
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.PlaybackState
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var kioskManager: KioskManager
     private lateinit var playbackEngine: KioskPlaybackEngine
+    private lateinit var analyticsStore: PlaybackAnalyticsStore
 
     // Permission launcher for READ_MEDIA_VIDEO (API 33+)
     private val mediaPermissionLauncher = registerForActivityResult(
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
         val app = application as KioskApp
         kioskManager = app.kioskManager
         playbackEngine = app.playbackEngine
+        analyticsStore = app.analyticsStore
 
         // Keep screen on
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -103,6 +106,7 @@ class MainActivity : ComponentActivity() {
                                 activity = this@MainActivity,
                                 kioskManager = kioskManager,
                                 playbackEngine = playbackEngine,
+                                analyticsStore = analyticsStore,
                                 autoPlay = autoPlay,
                                 onFinish = { finishAndRemoveTask() },
                             )
@@ -236,6 +240,7 @@ private fun KioskContent(
     activity: ComponentActivity,
     kioskManager: KioskManager,
     playbackEngine: KioskPlaybackEngine,
+    analyticsStore: PlaybackAnalyticsStore,
     autoPlay: Boolean,
     onFinish: () -> Unit,
 ) {
@@ -268,6 +273,7 @@ private fun KioskContent(
         if (playbackEngine.isSpatialPlaying.value) {
             Log.i("KioskContent", "Cleaning up after spatial playback exit — disarming kiosk")
             playbackEngine.justReturnedFromSpatial()
+            analyticsStore.refresh()
             scope.launch { kioskManager.disarm() }
             return@LaunchedEffect  // don't auto-play on the resume that cleans up spatial
         }
@@ -322,6 +328,7 @@ private fun KioskContent(
         AdminScreen(
             kioskManager = kioskManager,
             playbackEngine = playbackEngine,
+            analyticsStore = analyticsStore,
             onDismiss = { showAdmin = false },
         )
     } else {

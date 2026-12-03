@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,7 @@ import java.io.File
 class KioskPlaybackEngine(
     private val context: Context,
     private val videoDir: File = File(Constants.VIDEO_DIR),
+    private val analyticsStore: PlaybackAnalyticsStore? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -60,6 +62,7 @@ class KioskPlaybackEngine(
     private var player: ExoPlayer? = null
     private var subtitlesEnabled: Boolean = false    // Manual flat transition state (mirrors the spatial single-item approach)
     private var introPlayedFlat: Boolean = true
+    private var countedCurrentFlatRun: Boolean = false
     private var pendingMainFile: File? = null
     private var pendingMainFileName: String? = null
     private var pendingSubtitlesEnabled: Boolean = false
@@ -153,6 +156,7 @@ class KioskPlaybackEngine(
         }
 
         val hasIntro = introFile != null && introFile.exists()
+        countedCurrentFlatRun = false
         if (hasIntro) {
             // Load intro only — main is queued manually so intro never replays on loop
             introPlayedFlat = false
@@ -256,6 +260,7 @@ class KioskPlaybackEngine(
 
     private fun stopInternal() {
         introPlayedFlat = true
+        countedCurrentFlatRun = false
         pendingMainFile = null
         pendingMainFileName = null
         player?.let {
@@ -278,12 +283,17 @@ class KioskPlaybackEngine(
                             if (exo.duration > 0) {
                                 _durationSeconds.value = (exo.duration / 1000).toInt()
                             }
+                            if (introPlayedFlat && !countedCurrentFlatRun) {
+                                _currentVideoFileName.value?.let { analyticsStore?.recordPlay(it) }
+                                countedCurrentFlatRun = true
+                            }
                         }
                     }
                     Player.STATE_ENDED -> {
                         if (!introPlayedFlat && pendingMainFile != null) {
                             // Intro ended — manually transition to main (intro won't replay on loop)
                             introPlayedFlat = true
+                            countedCurrentFlatRun = false
                             val mainFile = pendingMainFile!!
                             val mainFileName = pendingMainFileName!!
                             val subEnabled = pendingSubtitlesEnabled
@@ -296,6 +306,7 @@ class KioskPlaybackEngine(
                             exo.playWhenReady = true
                         } else {
                             Log.i(TAG, "Playback ended — looping from start")
+                            countedCurrentFlatRun = false
                             exo.seekTo(0L)
                             exo.play()
                         }
