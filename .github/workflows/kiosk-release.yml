@@ -1,0 +1,99 @@
+name: Kiosk Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/kiosk/**'
+      - '.github/workflows/kiosk-release.yml'
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/kiosk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags needed to compute the version bump
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+          build-root-directory: apps/kiosk
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      # Compute the next semantic version from Conventional Commits since the
+      # last kiosk release tag. Highest bump wins: feat!:/BREAKING CHANGE →
+      # major, feat: → minor, everything else → patch. versionCode stays the
+      # run number so Android always sees a monotonic upgrade.
+      - name: Compute next version
+        id: version
+        run: |
+          BASE=$(sed -nE 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)
+          LAST_TAG=$(git tag -l 'kiosk-v*' --sort=-v:refname | head -n1)
+
+          if [ -z "$LAST_TAG" ]; then
+            MAJOR=$(echo "$BASE" | cut -d. -f1); MINOR=$(echo "$BASE" | cut -d. -f2); PATCH=$(echo "$BASE" | cut -d. -f3)
+            RANGE="HEAD"
+          else
+            MAJOR=$(echo "${LAST_TAG#kiosk-v}" | cut -d. -f1)
+            MINOR=$(echo "${LAST_TAG#kiosk-v}" | cut -d. -f2)
+            PATCH=$(echo "${LAST_TAG#kiosk-v}" | cut -d. -f3)
+            RANGE="$LAST_TAG..HEAD"
+          fi
+
+          MSGS=$(git log --pretty=format:"%s%n%b" "$RANGE" -- apps/kiosk .github/workflows/kiosk-release.yml)
+          if echo "$MSGS" | grep -qE '^[a-z]+!:|BREAKING CHANGE:'; then
+            MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0
+          elif echo "$MSGS" | grep -qE '^feat[(:]'; then
+            MINOR=$((MINOR+1)); PATCH=0
+          else
+            PATCH=$((PATCH+1))
+          fi
+
+          VERSION="$MAJOR.$MINOR.$PATCH"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Last tag: ${LAST_TAG:-none} → next version: $VERSION"
+
+      # Release buildType signs with ~/.android/debug.keystore, which doesn't
+      # exist on CI runners — generate it. TODO: use a real keystore via Secrets.
+      - name: Generate debug keystore for signing
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Assemble release APK
+        # versionCode = run number (monotonic → Android sees each build as an upgrade)
+        # versionName = computed semantic version (matches the release tag)
+        run: >-
+          ./gradlew :app:assembleRelease
+          -Pandroid.injected.version.code=${{ github.run_number }}
+          -Pandroid.injected.version.name=${{ steps.version.outputs.version }}
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kiosk-v${{ steps.version.outputs.version }}
+          name: Poetics Kiosk v${{ steps.version.outputs.version }}
+          body: "Automated release of the Poetics Kiosk app. Commit: ${{ github.sha }}"
+          files: apps/kiosk/app/build/outputs/apk/release/app-release.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
