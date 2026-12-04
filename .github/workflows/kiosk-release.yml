@@ -25,11 +25,13 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # The runner image already ships the Android SDK + sdkmanager.
+      # The runner image already ships the Android SDK; sdkmanager lives under
+      # $ANDROID_HOME/cmdline-tools/latest/bin and isn't on PATH.
       - name: Install Android SDK 36
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
