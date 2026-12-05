@@ -62,7 +62,8 @@ jobs:
             RANGE="$LAST_TAG..HEAD"
           fi
 
-          MSGS=$(git log --pretty=format:"%s%n%b" "$RANGE" -- apps/kiosk .github/workflows/kiosk-release.yml)
+          # ":/" = path from repo root (this step runs inside apps/kiosk)
+          MSGS=$(git log --pretty=format:"%s%n%b" "$RANGE" -- ':/apps/kiosk' ':/.github/workflows/kiosk-release.yml')
           if echo "$MSGS" | grep -qE '^[a-z]+!:|BREAKING CHANGE:'; then
             MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0
           elif echo "$MSGS" | grep -qE '^feat[(:]'; then
