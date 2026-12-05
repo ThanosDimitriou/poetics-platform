@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.VideoStorage
 import java.io.File
 
 /**
@@ -29,7 +30,7 @@ object SubtitleResolver {
      */
     fun findSidecarFiles(
         videoFileName: String,
-        videoDir: File = File(Constants.VIDEO_DIR),
+        videoDir: File = VideoStorage.videoDir(),
     ): List<File> {
         return discoverSidecars(videoFileName, videoDir).map { it.file }
     }
@@ -40,7 +41,7 @@ object SubtitleResolver {
      */
     fun findBestSidecar(
         videoFileName: String,
-        videoDir: File = File(Constants.VIDEO_DIR),
+        videoDir: File = VideoStorage.videoDir(),
     ): File? {
         return discoverSidecars(videoFileName, videoDir).firstOrNull()?.file
     }
@@ -56,7 +57,7 @@ object SubtitleResolver {
     fun buildMediaItem(
         videoFileName: String,
         subtitlesEnabled: Boolean,
-        videoDir: File = File(Constants.VIDEO_DIR),
+        videoDir: File = VideoStorage.videoDir(),
     ): MediaItem {
         val videoUri = Uri.fromFile(File(videoDir, videoFileName))
         val builder = MediaItem.Builder().setUri(videoUri)
@@ -87,7 +88,7 @@ object SubtitleResolver {
      */
     fun hasSidecar(
         videoFileName: String,
-        videoDir: File = File(Constants.VIDEO_DIR),
+        videoDir: File = VideoStorage.videoDir(),
     ): Boolean {
         return findBestSidecar(videoFileName, videoDir) != null
     }
@@ -96,7 +97,7 @@ object SubtitleResolver {
      * List all unique subtitle languages available across all video files.
      */
     fun availableLanguages(
-        videoDir: File = File(Constants.VIDEO_DIR),
+        videoDir: File = VideoStorage.videoDir(),
     ): List<String> {
         return VideoFileProvider.listVideos(videoDir)
             .flatMap { videoFileName ->

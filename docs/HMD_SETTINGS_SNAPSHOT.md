@@ -268,7 +268,7 @@ Settings post-install — not covered by `settings put`, must use `pm grant` / `
 
 | App | Permission | Command |
 |-----|-----------|---------|
-| `com.poetics.kiosk` | `MANAGE_EXTERNAL_STORAGE` | `appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow` |
+| `com.poetics.kiosk` | `MANAGE_EXTERNAL_STORAGE` | Not needed since 2026-12-05 (videos in `/sdcard/Android/media/com.poetics.kiosk/`). Only for the legacy `/sdcard/PoeticsVideos/` fallback: `appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow` |
 | `com.poetics.kiosk` | `LEGACY_STORAGE` bypass | `appops set com.poetics.kiosk LEGACY_STORAGE allow` |
 | `com.poetics.player.lobby` | `MANAGE_EXTERNAL_STORAGE` | `appops set com.poetics.player.lobby MANAGE_EXTERNAL_STORAGE allow` |
 | `com.poetics.player.lobby` | `LEGACY_STORAGE` bypass | `appops set com.poetics.player.lobby LEGACY_STORAGE allow` |

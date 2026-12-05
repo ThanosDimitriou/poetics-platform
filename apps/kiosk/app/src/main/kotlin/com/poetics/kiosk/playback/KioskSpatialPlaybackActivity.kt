@@ -28,6 +28,7 @@ import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.*
 import com.meta.spatial.vr.VRFeature
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.VideoStorage
 import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import java.io.File
 import kotlin.math.PI
@@ -99,12 +100,16 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         processIntent(intent)
     }
 
+    /** Folder chosen by the main process; resolved again here only if missing. */
+    private fun videoDir(): File =
+        intent.getStringExtra(EXTRA_VIDEO_DIR)?.let(::File) ?: VideoStorage.videoDir()
+
     private fun processIntent(intent: Intent) {
         val videoFileName = intent.getStringExtra(EXTRA_VIDEO_FILE_NAME)
         if (videoFileName == null) {
             Log.e(TAG, "No video file name provided"); finish(); return
         }
-        if (!File(Constants.VIDEO_DIR, videoFileName).exists()) {
+        if (!File(videoDir(), videoFileName).exists()) {
             Log.e(TAG, "Video file not found: $videoFileName"); finish(); return
         }
         Log.i(TAG, "processIntent — video=$videoFileName format=${mainFormatFromIntent()}")
@@ -126,7 +131,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
         val p = exoPlayer!!
         val introFileName = intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
-        val introFile = introFileName?.let { File(Constants.VIDEO_DIR, it).takeIf { f -> f.exists() } }
+        val introFile = introFileName?.let { File(videoDir(), it).takeIf { f -> f.exists() } }
 
         if (introFile != null) {
             // On wake, restart the full experience from the intro.
@@ -281,7 +286,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         if (exoPlayer != null) return  // already started
 
         val videoFileName = intent.getStringExtra(EXTRA_VIDEO_FILE_NAME) ?: return
-        val videoFile = File(Constants.VIDEO_DIR, videoFileName)
+        val videoFile = File(videoDir(), videoFileName)
         if (!videoFile.exists()) return
         currentVideoFileName = videoFileName
         countedCurrentRun = false
@@ -291,12 +296,12 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         // Detect formats
         mainFormat = mainFormatFromIntent()
         introFormat = null
-        val introFile = introFileName?.let { File(Constants.VIDEO_DIR, it).takeIf { f -> f.exists() } }
+        val introFile = introFileName?.let { File(videoDir(), it).takeIf { f -> f.exists() } }
         introFile?.let { introFormat = VideoFormat.fromFile(it) }
 
         // Build main media item
         val mainMediaItem = if (subtitlesEnabled)
-            SubtitleResolver.buildMediaItem(videoFileName, true, videoFile.parentFile ?: File(Constants.VIDEO_DIR))
+            SubtitleResolver.buildMediaItem(videoFileName, true, videoFile.parentFile ?: videoDir())
         else MediaItem.fromUri(android.net.Uri.fromFile(videoFile))
 
         // Determine first format and panel
@@ -517,6 +522,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     companion object {
         private const val TAG = "KioskSpatialPlayback"
         const val EXTRA_VIDEO_FILE_NAME = "video_file_name"
+        const val EXTRA_VIDEO_DIR = "video_dir"
         const val EXTRA_PROJECTION = "video_projection"
         const val EXTRA_STEREO_MODE = "video_stereo_mode"
         const val EXTRA_SUBTITLES_ENABLED = "subtitles_enabled"

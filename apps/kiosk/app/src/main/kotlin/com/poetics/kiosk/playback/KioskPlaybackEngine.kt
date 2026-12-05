@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.VideoStorage
 import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,10 +28,13 @@ import java.io.File
  */
 class KioskPlaybackEngine(
     private val context: Context,
-    private val videoDir: File = File(Constants.VIDEO_DIR),
+    private val videoDirOverride: File? = null,
     private val analyticsStore: PlaybackAnalyticsStore? = null,
 ) {
     private val appContext = context.applicationContext
+
+    /** Folder resolved on each use, so newly pushed files are picked up. */
+    private val videoDir: File get() = videoDirOverride ?: VideoStorage.videoDir()
 
     // ── Observable state ────────────────────────────────────
 
@@ -67,7 +71,7 @@ class KioskPlaybackEngine(
     private var pendingMainFileName: String? = null
     private var pendingSubtitlesEnabled: Boolean = false
     /**
-     * Start playing a video file from VIDEO_DIR.
+     * Start playing a video file from the active video folder (see VideoStorage).
      *
      * Auto-detects video format:
      *   - Flat → in-process ExoPlayer with PlayerView
@@ -101,7 +105,7 @@ class KioskPlaybackEngine(
         Log.i(TAG, "Detected format: $format (usesImmersive=${format.usesImmersive}) intro=${introFile?.name}")
 
         if (format.usesImmersive) {
-            return launchSpatialPlayback(videoFileName, format, enableSubtitles, introFile?.name)
+            return launchSpatialPlayback(videoFile, format, enableSubtitles, introFile?.name)
         }
 
         return startFlatPlayback(videoFile, videoFileName, enableSubtitles, introFile)
@@ -111,16 +115,18 @@ class KioskPlaybackEngine(
      * Launch the spatial (360°) playback activity.
      */
     private fun launchSpatialPlayback(
-        videoFileName: String,
+        videoFile: File,
         format: VideoFormat,
         enableSubtitles: Boolean,
         introFileName: String? = null,
     ): Boolean {
+        val videoFileName = videoFile.name
         Log.i(TAG, "Launching spatial playback for $videoFileName intro=$introFileName")
         stopInternal()
 
         val intent = Intent(appContext, KioskSpatialPlaybackActivity::class.java).apply {
             putExtra(KioskSpatialPlaybackActivity.EXTRA_VIDEO_FILE_NAME, videoFileName)
+            putExtra(KioskSpatialPlaybackActivity.EXTRA_VIDEO_DIR, videoFile.parentFile?.absolutePath)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_PROJECTION, format.projection.name)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_STEREO_MODE, format.stereoMode.name)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_SUBTITLES_ENABLED, enableSubtitles)

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.VideoStorage
 import com.poetics.kiosk.R
 import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import com.poetics.kiosk.domain.FilmPlaybackStats
@@ -150,7 +151,7 @@ fun AdminScreen(
                     onWeekModeChange = { weekMode = it },
                     onExportCsv = {
                         val file = analyticsStore.exportCsv(
-                            outputDir = File(Constants.VIDEO_DIR),
+                            outputDir = VideoStorage.videoDir(),
                             knownVideos = videoFiles,
                             weekMode = weekMode,
                         )
@@ -206,7 +207,7 @@ fun AdminScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "No videos found.\nPlace .mp4 files in\nPoeticsVideos/",
+                                text = "No videos found.\nPlace .mp4 files in\nAndroid/media/com.poetics.kiosk/",
                                 color = PoeticsColors.TextTertiary,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
@@ -223,7 +224,7 @@ fun AdminScreen(
                             videoFiles.forEachIndexed { index, video ->
                                 val isSelected = video == selectedVideo
                                 val fmt = remember(video) {
-                                    VideoFormat.fromFile(File(Constants.VIDEO_DIR, video))
+                                    VideoFormat.fromFile(File(VideoStorage.videoDir(), video))
                                 }
                                 Row(
                                     modifier = Modifier
@@ -307,7 +308,7 @@ fun AdminScreen(
                             checked = introEnabled,
                             onCheckedChange = { introEnabled = it },
                         )
-                        val introExists = File(Constants.VIDEO_DIR, Constants.INTRO_VIDEO_NAME).exists()
+                        val introExists = File(VideoStorage.videoDir(), Constants.INTRO_VIDEO_NAME).exists()
                         Text(
                             text = if (introExists) "✓ intro.mp4 found" else "⚠ intro.mp4 not found",
                             color = if (introExists) PoeticsColors.Success else PoeticsColors.Warning,

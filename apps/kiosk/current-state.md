@@ -78,7 +78,7 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 - **Looping**: Both flat and spatial loop continuously. Volume combo is the only exit.
 
 ### Intro Video
-- **File**: `/sdcard/PoeticsVideos/intro.mp4` (hidden from admin video picker)
+- **File**: `/sdcard/Android/media/com.poetics.kiosk/intro.mp4` (hidden from admin video picker)
 - **No longer bundled** in APK assets. Intro video must be placed manually on device.
 - **Toggle**: Admin panel "Intro Video" switch, persisted to DataStore
 - **Playback**: Intro plays before the armed video. Both play in the same spatial session.
@@ -98,6 +98,11 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 ### Idle Screen
 - Centered Poetics Kiosk logo (`poetics_kiosk_logo.png`, 40dp)
 - Armed/disarmed status badge
+
+### Video Folder (2026-12-05)
+- **Primary**: `/sdcard/Android/media/com.poetics.kiosk/` — readable without any storage permission, so managed (Horizon managed services / MDM) headsets need no per-device grant. Created at app start via `externalMediaDirs`; `adb push` writes to it directly.
+- **Legacy fallback**: `/sdcard/PoeticsVideos/` — used only if the primary folder has no videos **and** "All files access" was already granted (headsets set up before this change). The app no longer prompts for storage access.
+- **Caveat**: Android deletes the primary folder on uninstall (updates keep it). Keep one signing key so updates never force an uninstall.
 
 ### Volume Control
 - Auto-play sets media volume to 70%
@@ -120,7 +125,8 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 | `KioskManager.kt` | Arm/disarm, lock-task, state flow | ~140 |
 | `KioskStateStore.kt` | DataStore-backed persistent prefs | ~100 |
 | `KioskState.kt` | Immutable state snapshot (4 fields) | ~15 |
-| `Constants.kt` | VIDEO_DIR, prefs keys, intro name | ~35 |
+| `Constants.kt` | VIDEO_DIR, LEGACY_VIDEO_DIR, prefs keys, intro name | ~40 |
+| `VideoStorage.kt` | Picks the video folder: app media dir, or legacy `/sdcard/PoeticsVideos/` if it has videos and All-files access is granted | ~55 |
 | `VideoFileProvider.kt` | File discovery (filters intro.mp4) | ~40 |
 | `SubtitleResolver.kt` | Sidecar subtitle discovery | ~extracted |
 | `PoeticsColors.kt` | Dark design tokens | ~40 |
@@ -229,15 +235,15 @@ apps/kiosk/
 # Install
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
-# Grant storage
-adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow
+# No storage grant needed — the app media folder below is readable without permission.
+# (Android deletes this folder on uninstall; app updates keep it.)
 
 # Place videos
-adb push video.mp4 /sdcard/PoeticsVideos/
-adb push intro.mp4 /sdcard/PoeticsVideos/intro.mp4
+adb push video.mp4 /sdcard/Android/media/com.poetics.kiosk/
+adb push intro.mp4 /sdcard/Android/media/com.poetics.kiosk/intro.mp4
 
 # Place subtitles
-adb push video.srt /sdcard/PoeticsVideos/
+adb push video.srt /sdcard/Android/media/com.poetics.kiosk/
 ```
 
 ## Build Commands

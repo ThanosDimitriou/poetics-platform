@@ -2,10 +2,11 @@ package com.poetics.kiosk.playback
 
 import android.net.Uri
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.VideoStorage
 import java.io.File
 
 /**
- * Discovers video files in the PoeticsVideos directory.
+ * Discovers video files in the active video folder (see VideoStorage).
  *
  * Pure file-system logic extracted from the headset app's SubtitleResolver.
  * No runtime coupling — standalone implementation.
@@ -13,9 +14,9 @@ import java.io.File
 object VideoFileProvider {
 
     /**
-     * List all supported video files in VIDEO_DIR, sorted alphabetically.
+     * List all supported video files in the active video folder, sorted alphabetically.
      */
-    fun listVideos(videoDir: File = File(Constants.VIDEO_DIR)): List<String> {
+    fun listVideos(videoDir: File = VideoStorage.videoDir()): List<String> {
         if (!videoDir.exists() || !videoDir.isDirectory) return emptyList()
         return videoDir.listFiles()
             ?.filter { it.isFile && it.extension.lowercase() in Constants.VIDEO_EXTENSIONS }
@@ -26,16 +27,16 @@ object VideoFileProvider {
     }
 
     /**
-     * Check whether a specific video file exists in VIDEO_DIR.
+     * Check whether a specific video file exists in the active video folder.
      */
-    fun videoExists(videoFileName: String, videoDir: File = File(Constants.VIDEO_DIR)): Boolean {
+    fun videoExists(videoFileName: String, videoDir: File = VideoStorage.videoDir()): Boolean {
         return File(videoDir, videoFileName).exists()
     }
 
     /**
-     * Get the file:// URI for a video in VIDEO_DIR.
+     * Get the file:// URI for a video in the active video folder.
      */
-    fun videoUri(videoFileName: String, videoDir: File = File(Constants.VIDEO_DIR)): Uri {
+    fun videoUri(videoFileName: String, videoDir: File = VideoStorage.videoDir()): Uri {
         return Uri.fromFile(File(videoDir, videoFileName))
     }
 }

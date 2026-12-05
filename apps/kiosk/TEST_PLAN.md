@@ -28,7 +28,7 @@ $ADB devices            # expect: 340YC10GB506KL  device
 cd apps/kiosk
 ./gradlew assembleDebug
 $ADB install -r app/build/outputs/apk/debug/app-debug.apk
-$ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow
+# No storage grant needed: videos live in /sdcard/Android/media/com.poetics.kiosk/
 ```
 
 ### 0.4 Log capture (dedicated terminal, running during all tests)
@@ -53,7 +53,7 @@ $ADB logcat -v time -s KioskApp:I MainActivity:I KioskSpatialPlayback:I \
 
 ## 1. Test Media Matrix
 
-All files on the device at `/sdcard/PoeticsVideos/`. The kiosk hides `intro.mp4` from the picker.
+All files on the device at `/sdcard/Android/media/com.poetics.kiosk/`. The kiosk hides `intro.mp4` from the picker.
 
 | Logical name | Format | Source on device | Spatial panel |
 |---|---|---|---|
@@ -64,7 +64,7 @@ All files on the device at `/sdcard/PoeticsVideos/`. The kiosk hides `intro.mp4`
 
 Check current contents:
 ```bash
-$ADB shell ls -la /sdcard/PoeticsVideos/
+$ADB shell ls -la /sdcard/Android/media/com.poetics.kiosk/
 ```
 
 > **Flash** = a single frame from a few seconds *into* the MAIN video appearing
@@ -78,29 +78,35 @@ $ADB shell ls -la /sdcard/PoeticsVideos/
 ### TC-2.1 Intro placed on device manually
 **Pre**: Ensure intro file exists on device.
 ```bash
-$ADB shell ls -la /sdcard/PoeticsVideos/intro.mp4
+$ADB shell ls -la /sdcard/Android/media/com.poetics.kiosk/intro.mp4
 ```
 **Steps**:
-1. If no intro file, push one: `$ADB push intro.mp4 /sdcard/PoeticsVideos/intro.mp4`
+1. If no intro file, push one: `$ADB push intro.mp4 /sdcard/Android/media/com.poetics.kiosk/intro.mp4`
 2. Launch the app.
-3. Verify: `$ADB shell ls -la /sdcard/PoeticsVideos/intro.mp4`
+3. Verify: `$ADB shell ls -la /sdcard/Android/media/com.poetics.kiosk/intro.mp4`
 **Expected**: `intro.mp4` exists. The admin panel shows "✓ intro.mp4 found".
 
 ### TC-2.2 Intro missing still works
 **Pre**: Remove intro file.
 ```bash
-$ADB shell rm -f /sdcard/PoeticsVideos/intro.mp4
+$ADB shell rm -f /sdcard/Android/media/com.poetics.kiosk/intro.mp4
 ```
 **Steps**: Launch app.
 **Expected**: App runs fine. Admin shows "⚠ intro.mp4 not found". Intro toggle works but no intro plays (graceful).
 
-### TC-2.3 Provisioning before storage permission granted
+### TC-2.3 No storage prompt on a fresh install
 **Pre**:
 ```bash
 $ADB shell pm clear com.poetics.kiosk
+$ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 ```
-**Steps**: Launch app, observe permission gate, do **not** grant.
-**Expected**: Gate shows "Storage Access Required". Logcat may show `Could not provision intro (storage may not be accessible yet)` — acceptable. Grant storage, relaunch → provisions normally (TC-2.1).
+**Steps**: Launch app.
+**Expected**: No "Storage Access Required" screen and no system permission dialog. Videos in `/sdcard/Android/media/com.poetics.kiosk/` are listed in Admin.
+
+### TC-2.4 Legacy folder fallback
+**Pre**: `/sdcard/Android/media/com.poetics.kiosk/` holds no videos; `/sdcard/PoeticsVideos/` holds at least one.
+**Steps**: Launch with `appops ... MANAGE_EXTERNAL_STORAGE allow`, then with `default`.
+**Expected**: With `allow`, Admin lists the `PoeticsVideos` files (logcat `MainActivity: onResume — video folder=/sdcard/PoeticsVideos`). With `default`, Admin shows "No videos found". Putting any video in the app media folder makes it win over the legacy folder.
 
 ---
 
@@ -249,7 +255,7 @@ $ADB shell pm clear com.poetics.kiosk
 ### TC-8.3 Player error handling
 **Pre**: Push a corrupt/zero-byte file and arm it.
 ```bash
-echo "" | $ADB shell "cat - > /sdcard/PoeticsVideos/bad_360.mp4"
+echo "" | $ADB shell "cat - > /sdcard/Android/media/com.poetics.kiosk/bad_360.mp4"
 ```
 **Expected**: Graceful error handling — spatial finishes or flat shows ERROR state and exits lock task. No crash.
 

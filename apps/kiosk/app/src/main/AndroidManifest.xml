@@ -8,13 +8,12 @@
         horizonos:minSdkVersion="69"
         horizonos:targetSdkVersion="69" />
 
-    <!-- External storage for /sdcard/PoeticsVideos/ -->
+    <!-- Videos live in /sdcard/Android/media/com.poetics.kiosk/, which needs no permission.
+         MANAGE_EXTERNAL_STORAGE is kept only so headsets set up before 2026-12 can keep
+         reading the legacy /sdcard/PoeticsVideos/ folder if "All files access" was granted.
+         The app never asks for it. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
-    <!-- Granular media permission for API 33+ -->
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
 
     <!-- Boot receiver for auto-start when kiosk is armed -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

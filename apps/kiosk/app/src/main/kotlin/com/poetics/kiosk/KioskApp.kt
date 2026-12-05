@@ -36,6 +36,9 @@ class KioskApp : Application() {
         super.onCreate()
         Log.i(TAG, "KioskApp initializing")
 
+        // Create /sdcard/Android/media/com.poetics.kiosk/ (no storage permission needed)
+        VideoStorage.ensurePrimaryDir(this)
+
         kioskStateStore = com.poetics.kiosk.data.KioskStateStore(this)
         analyticsStore = com.poetics.kiosk.data.PlaybackAnalyticsStore(this)
         kioskManager = com.poetics.kiosk.domain.KioskManager(this, kioskStateStore)

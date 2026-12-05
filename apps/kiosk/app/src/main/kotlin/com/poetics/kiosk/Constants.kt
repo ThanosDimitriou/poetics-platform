@@ -5,8 +5,15 @@ package com.poetics.kiosk
  * Offline-only: no dashboard URLs, no anon keys, no pairing secrets.
  */
 object Constants {
-    /** Directory on external storage where videos are placed. */
-    const val VIDEO_DIR = "/sdcard/PoeticsVideos/"
+    /**
+     * Directory where videos, subtitles and intro.mp4 are placed: the app's own
+     * shared-media folder, readable without any storage permission.
+     * Always resolve the active folder via [VideoStorage.videoDir].
+     */
+    const val VIDEO_DIR = "/sdcard/Android/media/com.poetics.kiosk/"
+
+    /** Pre-2026-12 folder; read only as a fallback when "All files access" is already granted. */
+    const val LEGACY_VIDEO_DIR = "/sdcard/PoeticsVideos/"
 
     /** DataStore preferences file name. */
     const val PREFERENCES_NAME = "poetics_kiosk_prefs"
