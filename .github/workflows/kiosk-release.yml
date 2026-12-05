@@ -75,24 +75,43 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Last tag: ${LAST_TAG:-none} → next version: $VERSION"
 
-      # Release buildType signs with ~/.android/debug.keystore, which doesn't
-      # exist on CI runners — generate it. TODO: use a real keystore via Secrets.
-      - name: Generate debug keystore for signing
+      # Sign with the permanent release key from GitHub Secrets. Every release
+      # must use the same key, otherwise headsets refuse the update.
+      - name: Decode release keystore
+        env:
+          KIOSK_KEYSTORE_BASE64: ${{ secrets.KIOSK_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p "$HOME/.android"
-          keytool -genkeypair -v \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storepass android -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ -z "$KIOSK_KEYSTORE_BASE64" ]; then
+            echo "::error::KIOSK_KEYSTORE_BASE64 secret is missing"; exit 1
+          fi
+          echo "$KIOSK_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kiosk-release.jks"
 
       - name: Assemble release APK
         # versionCode = run number (monotonic → Android sees each build as an upgrade)
         # versionName = computed semantic version (matches the release tag)
+        env:
+          ORG_GRADLE_PROJECT_KIOSK_KEYSTORE_FILE: ${{ runner.temp }}/kiosk-release.jks
+          ORG_GRADLE_PROJECT_KIOSK_KEYSTORE_PASSWORD: ${{ secrets.KIOSK_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_KIOSK_KEY_ALIAS: ${{ secrets.KIOSK_KEY_ALIAS }}
         run: >-
           ./gradlew :app:assembleRelease
-          -Pandroid.injected.version.code=${{ github.run_number }}
-          -Pandroid.injected.version.name=${{ steps.version.outputs.version }}
+          -PKIOSK_VERSION_CODE=${{ github.run_number }}
+          -PKIOSK_VERSION_NAME=${{ steps.version.outputs.version }}
+
+      # Guard: fail if the APK is not signed with the permanent key.
+      - name: Verify release signature
+        env:
+          EXPECTED_SHA256: 5a9e1abffb071379d73cd841717fc4aba8d3554ee7b7e7f7ebfb39aedc91407d
+        run: |
+          ACTUAL=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+            app/build/outputs/apk/release/app-release.apk \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "Signer SHA-256: $ACTUAL"
+          [ "$ACTUAL" = "$EXPECTED_SHA256" ] || { echo "::error::APK not signed with the permanent kiosk key"; exit 1; }
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kiosk-release.jks"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2

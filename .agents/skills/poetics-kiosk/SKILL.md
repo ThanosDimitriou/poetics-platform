@@ -125,7 +125,7 @@ The spatial (360°) playback scene locks the headset to the immersive experience
 | **Headset wake** | Spatial: surface re-attach + `seekTo(0, 0L)`. Flat: auto-play if armed |
 | **Intro video** | Plays before armed video. Togglable. `intro.mp4` hidden from picker |
 | **Quit from main** | Disarm + `exitLockTask()` + `finishAndRemoveTask()` |
-| **Permissions** | `PermissionGate` composable prompts for `MANAGE_EXTERNAL_STORAGE` on first launch. Can also be granted via `adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow` |
+| **Storage** | No permission prompt. Videos/subtitles/intro live in `/sdcard/Android/media/com.poetics.kiosk/` (no permission needed). `VideoStorage.videoDir()` falls back to legacy `/sdcard/PoeticsVideos/` only if the primary folder has no videos and All-files access is already granted. Always resolve the folder via `VideoStorage.videoDir()`, never `File(Constants.VIDEO_DIR)` directly |
 
 ## Lock-Task Policy (Partial Mode)
 
@@ -311,13 +311,17 @@ ls app/build/outputs/apk/release/app-release.apk
 # Install to Quest headset
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
-# Grant storage permission (needed on API 33+ for /sdcard/PoeticsVideos/)
-adb shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow
+# Place videos — no storage grant needed (app media folder; deleted on uninstall)
+adb push film_360.mp4 /sdcard/Android/media/com.poetics.kiosk/
 ```
+
+**Release signing (since 2026-12-05)**: release builds MUST be signed with the permanent key `poetics-kiosk` (cert SHA-256 `5a9e1abf…dc91407d`). Locally it is read from `~/.gradle/gradle.properties` (`KIOSK_KEYSTORE_FILE`, `KIOSK_KEYSTORE_PASSWORD`, `KIOSK_KEY_ALIAS`); in CI from the `KIOSK_*` GitHub secrets. `assembleRelease` fails without it, and the workflow verifies the fingerprint. A different key means headsets refuse the update and need an uninstall, which wipes the video folder. Version: `-PKIOSK_VERSION_CODE` / `-PKIOSK_VERSION_NAME` (CI passes run number + semver).
+
+**Managed headsets**: fleet headsets are enrolled in Meta Horizon managed services (device owner `com.oculus.q4b.mdm`). HMS installs Kiosk and blocks `adb uninstall`; deploy and remove builds through the HMS console.
 
 **Gradle caveats**: If transforms fail with "Companion" errors in `ClasspathEntrySnapshotTransform`, clear caches: `rm -rf ~/.gradle/caches/ ~/.gradle/.tmp/`. Gradle 8.11.1 works (same as VR player). Avoid declaring `meta-spatial-plugin` in root `build.gradle.kts` with `apply false` — only apply it in `app/build.gradle.kts`.
 
-The APK is standalone — no server, no Supabase project, no pairing flow required. Sideload it onto any Android 13+ (API 33+) Quest device, place `.mp4`/`.mkv`/`.webm` files in `/sdcard/PoeticsVideos/`, add optional `.srt`/`.vtt` sidecar files, open the app, select a video, and arm.
+The APK is standalone — no server, no Supabase project, no pairing flow required. Sideload it onto any Android 13+ (API 33+) Quest device, place `.mp4`/`.mkv`/`.webm` files in `/sdcard/Android/media/com.poetics.kiosk/`, add optional `.srt`/`.vtt` sidecar files, open the app, select a video, and arm.
 
 ## File Inventory Reference
 

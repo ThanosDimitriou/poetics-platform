@@ -6,6 +6,18 @@ plugins {
     alias(libs.plugins.meta.spatial.plugin)
 }
 
+// Permanent release signing key. Every release MUST use the same key, or headsets
+// refuse the update and need an uninstall, which wipes the video folder
+// (/sdcard/Android/media/com.poetics.kiosk/), settings and play counts.
+// Locally: set in ~/.gradle/gradle.properties. CI: ORG_GRADLE_PROJECT_* env vars
+// filled from the KIOSK_* GitHub secrets. Keep a backup in the team password manager.
+val kioskKeystoreFile = providers.gradleProperty("KIOSK_KEYSTORE_FILE").orNull
+val kioskKeystorePassword = providers.gradleProperty("KIOSK_KEYSTORE_PASSWORD").orNull
+val kioskKeyAlias = providers.gradleProperty("KIOSK_KEY_ALIAS").orNull ?: "poetics-kiosk"
+val hasReleaseKey = !kioskKeystoreFile.isNullOrBlank() &&
+    !kioskKeystorePassword.isNullOrBlank() &&
+    file(kioskKeystoreFile).isFile
+
 android {
     namespace = "com.poetics.kiosk"
     compileSdk = 36
@@ -16,15 +28,21 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+        // CI sets these (run number + semantic version). AGP ignores the
+        // android.injected.version.* properties on command-line builds.
+        providers.gradleProperty("KIOSK_VERSION_CODE").orNull?.let { versionCode = it.toInt() }
+        providers.gradleProperty("KIOSK_VERSION_NAME").orNull?.let { versionName = it }
         manifestPlaceholders["appLabel"] = "Poetics Kiosk"
     }
 
     signingConfigs {
         create("release") {
-            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            if (hasReleaseKey) {
+                storeFile = file(kioskKeystoreFile!!)
+                storePassword = kioskKeystorePassword
+                keyAlias = kioskKeyAlias
+                keyPassword = kioskKeystorePassword // PKCS12: key password = store password
+            }
         }
     }
 
@@ -32,7 +50,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs["release"]
+            signingConfig = if (hasReleaseKey) signingConfigs["release"] else null
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -124,4 +142,18 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.turbine)
+}
+
+// Never produce a release APK without the permanent key (an unsigned or
+// throwaway-signed build could not update installed headsets).
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val keyPresent = hasReleaseKey
+    doFirst {
+        if (!keyPresent) {
+            throw GradleException(
+                "Kiosk release signing key not configured. Set KIOSK_KEYSTORE_FILE, " +
+                    "KIOSK_KEYSTORE_PASSWORD and KIOSK_KEY_ALIAS (see apps/kiosk/app/build.gradle.kts)."
+            )
+        }
+    }
 }
