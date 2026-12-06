@@ -9,9 +9,9 @@
         horizonos:targetSdkVersion="69" />
 
     <!-- Videos live in /sdcard/Android/media/com.poetics.kiosk/, which needs no permission.
-         MANAGE_EXTERNAL_STORAGE is kept only so headsets set up before 2026-12 can keep
-         reading the legacy /sdcard/PoeticsVideos/ folder if "All files access" was granted.
-         The app never asks for it. -->
+         MANAGE_EXTERNAL_STORAGE is kept only so Kiosk can read /sdcard/Managed files/ (HMS
+         file deployment), the legacy /sdcard/PoeticsVideos/ and /sdcard/Download/ when "All files access" was
+         granted. AllFilesAccessPrompt opens the system screen on each fresh start until granted. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 

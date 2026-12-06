@@ -101,12 +101,14 @@ $ADB shell pm clear com.poetics.kiosk
 $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 ```
 **Steps**: Launch app.
-**Expected**: No "Storage Access Required" screen and no system permission dialog. Videos in `/sdcard/Android/media/com.poetics.kiosk/` are listed in Admin.
+**Expected**: No in-app "Storage Access Required" gate. While All files access is not granted, every fresh launch opens the system "All files access" settings screen (logcat `AllFilesAccessPrompt: Opened All files access screen`); returning from it, or launching once granted, does not. Videos in `/sdcard/Android/media/com.poetics.kiosk/` are listed in Admin.
 
 ### TC-2.4 Legacy folder fallback
 **Pre**: `/sdcard/Android/media/com.poetics.kiosk/` holds no videos; `/sdcard/PoeticsVideos/` holds at least one.
 **Steps**: Launch with `appops ... MANAGE_EXTERNAL_STORAGE allow`, then with `default`.
 **Expected**: With `allow`, Admin lists the `PoeticsVideos` files (logcat `MainActivity: onResume — video folder=/sdcard/PoeticsVideos`). With `default`, Admin shows "No videos found". Putting any video in the app media folder makes it win over the legacy folder.
+
+**Managed files**: with `/sdcard/Android/media/com.poetics.kiosk/` empty and a video (or `intro.mp4`) in `/sdcard/Managed files/` (what HMS deploys), `allow` makes logcat show `video folder=/sdcard/Managed files`; with `default` it stays on the app media folder. Managed files wins over `/sdcard/PoeticsVideos/`, which wins over `/sdcard/Download/` (last resort; needs the same grant).
 
 ---
 

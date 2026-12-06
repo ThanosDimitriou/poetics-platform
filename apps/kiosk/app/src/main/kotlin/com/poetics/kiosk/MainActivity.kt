@@ -28,7 +28,8 @@ import kotlinx.coroutines.launch
  * Main activity for Poetics Kiosk.
  *
  * Responsibilities:
- *   - No storage prompt: videos live in the app's own media folder (see VideoStorage).
+ *   - Videos live in the app's own media folder (see VideoStorage); each fresh start opens
+ *     the "All files access" screen until granted (AllFilesAccessPrompt) for the HMS/legacy folders.
  *   - Auto-play the armed kiosk video on launch (if kiosk is armed via BootReceiver).
  *   - Show fullscreen video playback with ExoPlayer.
  *   - Admin surface (PIN-gated) for video selection and kiosk control.
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity() {
         })
 
         val autoPlay = intent.getBooleanExtra(BootReceiver.EXTRA_AUTO_PLAY, false)
+
+        AllFilesAccessPrompt.maybeAsk(this, isFreshStart = savedInstanceState == null, isBootAutoPlay = autoPlay)
 
         setContent {
             KioskTheme {

@@ -12,6 +12,15 @@ object Constants {
      */
     const val VIDEO_DIR = "/sdcard/Android/media/com.poetics.kiosk/"
 
+    /**
+     * Folder where Meta Horizon managed services (HMS) drops files it deploys to a headset
+     * (flat, original file names). Note the space. Readable only with "All files access".
+     */
+    const val MANAGED_VIDEO_DIR = "/sdcard/Managed files/"
+
+    /** Where files copied by hand (USB / Files app) usually end up. Last fallback, "All files access" only. */
+    const val DOWNLOAD_VIDEO_DIR = "/sdcard/Download/"
+
     /** Pre-2026-12 folder; read only as a fallback when "All files access" is already granted. */
     const val LEGACY_VIDEO_DIR = "/sdcard/PoeticsVideos/"
 

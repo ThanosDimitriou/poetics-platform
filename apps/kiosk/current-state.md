@@ -101,7 +101,9 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 
 ### Video Folder (2026-12-05)
 - **Primary**: `/sdcard/Android/media/com.poetics.kiosk/` — readable without any storage permission, so managed (Horizon managed services / MDM) headsets need no per-device grant. Created at app start via `externalMediaDirs`; `adb push` writes to it directly.
-- **Legacy fallback**: `/sdcard/PoeticsVideos/` — used only if the primary folder has no videos **and** "All files access" was already granted (headsets set up before this change). The app no longer prompts for storage access.
+- **Managed files fallback**: `/sdcard/Managed files/` (note the space) — where Horizon managed services (HMS) puts files assigned to a headset or shared-mode preset (flat, original names). Used only if the primary folder has no videos **and** "All files access" is granted.
+- **Download fallback**: `/sdcard/Download/` — same conditions, tried last (files copied by hand over USB or the Files app).
+- **Legacy fallback**: `/sdcard/PoeticsVideos/` — same conditions, tried after Managed files (headsets set up before the app media folder existed). On each fresh start without the grant the app opens the system "All files access" screen (`AllFilesAccessPrompt`; not on resume, not on boot auto-play) until it is granted, and never blocks on it. Or grant over adb with `adb shell appops set --uid com.poetics.kiosk MANAGE_EXTERNAL_STORAGE allow` (and the same without `--uid`). A reinstall resets the grant.
 - **Caveat**: Android deletes the primary folder on uninstall (updates keep it). Keep one signing key so updates never force an uninstall.
 
 ### Volume Control
@@ -126,7 +128,7 @@ MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpa
 | `KioskStateStore.kt` | DataStore-backed persistent prefs | ~100 |
 | `KioskState.kt` | Immutable state snapshot (4 fields) | ~15 |
 | `Constants.kt` | VIDEO_DIR, LEGACY_VIDEO_DIR, prefs keys, intro name | ~40 |
-| `VideoStorage.kt` | Picks the video folder: app media dir, or legacy `/sdcard/PoeticsVideos/` if it has videos and All-files access is granted | ~55 |
+| `VideoStorage.kt` | Picks the video folder: app media dir, else `/sdcard/Managed files/`, else `/sdcard/PoeticsVideos/`, else `/sdcard/Download/` (first with videos; all but the first need All-files access) | ~55 |
 | `VideoFileProvider.kt` | File discovery (filters intro.mp4) | ~40 |
 | `SubtitleResolver.kt` | Sidecar subtitle discovery | ~extracted |
 | `PoeticsColors.kt` | Dark design tokens | ~40 |
