@@ -30,12 +30,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.poetics.kiosk.R
 
-/** The single-colour Poetics wordmark, painted in ink. */
+/** The Poetics Kiosk logo (POETICS wordmark + KIOSK), painted in ink. */
 @Composable
 fun PoeticsWordmark(modifier: Modifier = Modifier, height: Dp = 20.dp) {
     Image(
-        painter = painterResource(id = R.drawable.poetics_wordmark),
-        contentDescription = "Poetics",
+        painter = painterResource(id = R.drawable.poetics_kiosk_logo),
+        contentDescription = "Poetics Kiosk",
         colorFilter = ColorFilter.tint(PoeticsColors.Ink),
         contentScale = ContentScale.Fit,
         modifier = modifier.height(height),

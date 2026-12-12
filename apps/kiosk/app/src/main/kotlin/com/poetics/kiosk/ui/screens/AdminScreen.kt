@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
@@ -95,8 +96,6 @@ fun AdminScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PoeticsWordmark(height = 20.dp)
-                Spacer(modifier = Modifier.width(PoeticsSpace.s12))
-                Overline("Kiosk admin")
                 Spacer(modifier = Modifier.width(PoeticsSpace.s48))
                 Segmented(
                     options = AdminTab.entries,
@@ -150,7 +149,7 @@ fun AdminScreen(
                         .fillMaxWidth()
                         .padding(
                             start = Margin, end = Margin,
-                            top = PoeticsSpace.s32, bottom = PoeticsSpace.s24,
+                            top = PoeticsSpace.s32, bottom = PoeticsSpace.s64,
                         ),
                     verticalAlignment = Alignment.Bottom,
                 ) {
@@ -166,13 +165,13 @@ fun AdminScreen(
                                     playbackEngine.stop()
                                     kioskManager.disarm()
                                     selectedVideo = ""
-                                    feedback = "Kiosk disarmed"
+                                    feedback = "Disarmed"
                                 }
                             },
                             enabled = kioskState.isArmed,
                         )
                         PoeticsButton(
-                            text = "Arm kiosk",
+                            text = "Arm",
                             kind = PoeticsButtonKind.Primary,
                             onClick = {
                                 scope.launch {
@@ -522,6 +521,7 @@ private fun SectionHeading(title: String, modifier: Modifier = Modifier, detail:
     }
 }
 
+/** Preference row: the whole row toggles the switch. */
 @Composable
 private fun ToggleRow(
     label: String,
@@ -532,7 +532,10 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = PoeticsSpace.s16),
+            .padding(vertical = PoeticsSpace.s4)
+            .clip(PoeticsShapes.Small)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = PoeticsSpace.s12),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -543,7 +546,7 @@ private fun ToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null, // the row handles the toggle
             colors = SwitchDefaults.colors(
                 checkedThumbColor = PoeticsColors.Paper,
                 checkedTrackColor = PoeticsColors.Lens,

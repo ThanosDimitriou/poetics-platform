@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -17,8 +18,6 @@ import androidx.media3.ui.PlayerView
 import com.poetics.kiosk.domain.KioskState
 import com.poetics.kiosk.playback.KioskPlaybackEngine
 import com.poetics.kiosk.playback.PlaybackState
-import com.poetics.kiosk.ui.theme.Hairline
-import com.poetics.kiosk.ui.theme.Overline
 import com.poetics.kiosk.ui.theme.PoeticsButton
 import com.poetics.kiosk.ui.theme.PoeticsButtonKind
 import com.poetics.kiosk.ui.theme.PoeticsColors
@@ -122,72 +121,60 @@ fun KioskPlaybackScreen(
             }
 
             PlaybackState.IDLE -> {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    PoeticsWordmark(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = PoeticsSpace.s64, top = PoeticsSpace.s48),
-                        height = 24.dp,
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = PoeticsSpace.s64)
+                        .widthIn(max = 720.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PoeticsWordmark(height = 32.dp)
+                    Spacer(modifier = Modifier.height(PoeticsSpace.s64))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StateDot(on = kioskState.isArmed)
+                        Spacer(modifier = Modifier.width(PoeticsSpace.s16))
+                        Text(
+                            text = if (kioskState.isArmed) "Armed" else "Disarmed",
+                            style = PoeticsType.DisplayL,
+                            color = PoeticsColors.Ink,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(PoeticsSpace.s12))
+                    Text(
+                        text = if (kioskState.isArmed) kioskState.selectedVideo.orEmpty()
+                        else "No video scheduled.",
+                        style = PoeticsType.BodyL,
+                        color = PoeticsColors.InkSoft,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
 
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(horizontal = PoeticsSpace.s64)
-                            .widthIn(max = 720.dp),
-                    ) {
-                        Overline("Kiosk")
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s16))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            StateDot(on = kioskState.isArmed)
-                            Spacer(modifier = Modifier.width(PoeticsSpace.s16))
-                            Text(
-                                text = if (kioskState.isArmed) "Armed" else "Disarmed",
-                                style = PoeticsType.DisplayL,
-                                color = PoeticsColors.Ink,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s12))
-                        Text(
-                            text = if (kioskState.isArmed) kioskState.selectedVideo.orEmpty()
-                            else "No video scheduled.",
-                            style = PoeticsType.BodyL,
-                            color = PoeticsColors.InkSoft,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                    Spacer(modifier = Modifier.height(PoeticsSpace.s48))
+
+                    if (!showQuitConfirm) {
+                        PoeticsButton(
+                            text = "Open admin",
+                            onClick = onOpenAdmin,
+                            kind = PoeticsButtonKind.Primary,
                         )
-
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s48))
-
-                        if (!showQuitConfirm) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(PoeticsSpace.s24),
-                            ) {
-                                PoeticsButton(
-                                    text = "Open admin",
-                                    onClick = onOpenAdmin,
-                                    kind = PoeticsButtonKind.Primary,
-                                )
-                                // Quit (disarms and exits)
-                                PoeticsLink(text = "Quit kiosk", onClick = { showQuitConfirm = true })
-                            }
-                        } else {
-                            Hairline()
-                            Spacer(modifier = Modifier.height(PoeticsSpace.s24))
-                            Text(
-                                text = "Quitting disarms the kiosk and exits. Continue?",
-                                style = PoeticsType.Title,
-                                color = PoeticsColors.Ink,
-                            )
-                            Spacer(modifier = Modifier.height(PoeticsSpace.s24))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(PoeticsSpace.s24),
-                            ) {
-                                PoeticsButton(text = "Quit", onClick = { onQuit() })
-                                PoeticsLink(text = "Cancel", onClick = { showQuitConfirm = false })
-                            }
+                        Spacer(modifier = Modifier.height(PoeticsSpace.s12))
+                        // Quit (disarms and exits)
+                        PoeticsLink(text = "Quit", onClick = { showQuitConfirm = true })
+                    } else {
+                        Text(
+                            text = "Quitting disarms and exits. Continue?",
+                            style = PoeticsType.Title,
+                            color = PoeticsColors.Ink,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(PoeticsSpace.s24))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PoeticsSpace.s24),
+                        ) {
+                            PoeticsLink(text = "Cancel", onClick = { showQuitConfirm = false })
+                            PoeticsButton(text = "Quit", onClick = { onQuit() })
                         }
                     }
                 }
