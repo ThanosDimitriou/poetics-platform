@@ -1,5 +1,6 @@
 package com.poetics.kiosk.playback
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -67,6 +68,22 @@ class KioskPlaybackEngine(
      */
     @Volatile
     var adminExitPending: Boolean = false
+
+    /** Film last handed to the spatial activity; a running player is reused only for the same film. */
+    private var lastSpatialVideoFileName: String? = null
+
+    /** True if a KioskSpatialPlaybackActivity (in the :vr process) is still in one of this app's tasks. */
+    fun isSpatialPlayerAlive(): Boolean {
+        val am = appContext.getSystemService(ActivityManager::class.java) ?: return false
+        val name = KioskSpatialPlaybackActivity::class.java.name
+        return am.appTasks.any { task ->
+            // taskInfo throws if the task disappeared between listing and reading it.
+            runCatching {
+                val info = task.taskInfo
+                info.baseActivity?.className == name || info.topActivity?.className == name
+            }.getOrDefault(false)
+        }
+    }
 
     /** True if [videoFileName] can be read from the active video folder right now. */
     fun hasVideoFile(videoFileName: String): Boolean = File(videoDir, videoFileName).exists()
@@ -143,9 +160,23 @@ class KioskPlaybackEngine(
             if (introFileName != null) {
                 putExtra(KioskSpatialPlaybackActivity.EXTRA_INTRO_VIDEO_FILE_NAME, introFileName)
             }
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            // If a 360° player is still alive (e.g. the kiosk window got focus again during a
+            // wake), bring that player back instead of restarting it. Restarting clears the task
+            // and opens a second Spatial SDK session in the same :vr process while the old one
+            // still holds the display: sound plays but the video stays hidden (passthrough).
+            // The running player restarts the film itself on resume.
+            // A null last film means this process restarted (e.g. killed during a long sleep);
+            // the lingering player can only be showing the armed film then.
+            val sameFilm = lastSpatialVideoFileName == null || lastSpatialVideoFileName == videoFileName
+            if (sameFilm && isSpatialPlayerAlive()) {
+                Log.i(TAG, "Spatial player still running — bringing it to front instead of restarting")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            } else {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
         }
 
+        lastSpatialVideoFileName = videoFileName
         _currentVideoFileName.value = videoFileName
         _playbackState.value = PlaybackState.LOADING
         _isSpatialPlaying.value = true

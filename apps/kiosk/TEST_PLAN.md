@@ -269,6 +269,10 @@ echo "" | $ADB shell "cat - > /sdcard/Android/media/com.poetics.kiosk/bad_360.mp
 **Steps**: Arm a 360 film → power the headset off → leave it off for a day (or until the battery is flat, then charge) → power on.
 **Expected**: The film starts. If storage is late, logcat shows `Waiting for video … to become readable` and then `Auto-play triggered`. Never `disarming kiosk` without a volume-combo exit.
 
+### TC-8.7 Wake after hours asleep shows the video, not passthrough
+**Steps**: Arm a 360 film → let it play → take the headset off → leave it asleep for a few hours → put it on.
+**Expected**: Video and sound both start (intro first, if enabled). If the kiosk window got focus during the wake, logcat shows `Spatial player still running — bringing it to front instead of restarting`. There is never a second `KioskSpatialPlaybackActivity onCreate` while the first player is still alive.
+
 ### TC-8.5 Optional screen capture for flash verification
 ```bash
 # Record while intro→main transition happens
