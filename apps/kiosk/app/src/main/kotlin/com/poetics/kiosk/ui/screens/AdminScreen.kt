@@ -144,14 +144,49 @@ fun AdminScreen(
                     },
                 )
             } else {
-                // ── Status ──────────────────────────────────
-                Box(
-                    modifier = Modifier.padding(
-                        start = Margin, end = Margin,
-                        top = PoeticsSpace.s32, bottom = PoeticsSpace.s24,
-                    ),
+                // ── Status + actions (always above the fold) ──
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = Margin, end = Margin,
+                            top = PoeticsSpace.s32, bottom = PoeticsSpace.s24,
+                        ),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    StatusBlock(kioskState)
+                    Box(modifier = Modifier.weight(1f)) {
+                        StatusBlock(kioskState)
+                    }
+                    Spacer(modifier = Modifier.width(Gutter))
+                    Row(horizontalArrangement = Arrangement.spacedBy(PoeticsSpace.s12)) {
+                        PoeticsButton(
+                            text = "Disarm and stop",
+                            onClick = {
+                                scope.launch {
+                                    playbackEngine.stop()
+                                    kioskManager.disarm()
+                                    selectedVideo = ""
+                                    feedback = "Kiosk disarmed"
+                                }
+                            },
+                            enabled = kioskState.isArmed,
+                        )
+                        PoeticsButton(
+                            text = "Arm kiosk",
+                            kind = PoeticsButtonKind.Primary,
+                            onClick = {
+                                scope.launch {
+                                    if (selectedVideo.isBlank()) {
+                                        feedback = "Select a video first"
+                                        return@launch
+                                    }
+                                    kioskManager.arm(selectedVideo, subtitlesEnabled, introEnabled)
+                                    feedback = "Armed: $selectedVideo"
+                                }
+                            },
+                            enabled = selectedVideo.isNotBlank(),
+                        )
+                    }
                 }
 
                 // ── Two-column body ─────────────────────────
@@ -256,80 +291,6 @@ fun AdminScreen(
                             onCheckedChange = { introEnabled = it },
                         )
                         Hairline()
-
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s48))
-
-                        SectionHeading(title = "Actions")
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s16))
-
-                        // Arm + Preview in a row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(PoeticsSpace.s12),
-                        ) {
-                            PoeticsButton(
-                                text = "Arm kiosk",
-                                kind = PoeticsButtonKind.Primary,
-                                onClick = {
-                                    scope.launch {
-                                        if (selectedVideo.isBlank()) {
-                                            feedback = "Select a video first"
-                                            return@launch
-                                        }
-                                        kioskManager.arm(selectedVideo, subtitlesEnabled, introEnabled)
-                                        feedback = "Armed: $selectedVideo"
-                                    }
-                                },
-                                enabled = selectedVideo.isNotBlank(),
-                                modifier = Modifier.weight(1f),
-                            )
-
-                            PoeticsButton(
-                                text = "Preview",
-                                onClick = {
-                                    scope.launch {
-                                        if (selectedVideo.isBlank()) {
-                                            feedback = "No video selected"
-                                            return@launch
-                                        }
-                                        val started = playbackEngine.play(selectedVideo, subtitlesEnabled)
-                                        feedback = if (started) "Playing: $selectedVideo" else "Failed to play"
-                                    }
-                                },
-                                enabled = selectedVideo.isNotBlank(),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s12))
-
-                        // Disarm
-                        PoeticsButton(
-                            text = "Disarm and stop",
-                            onClick = {
-                                scope.launch {
-                                    playbackEngine.stop()
-                                    kioskManager.disarm()
-                                    selectedVideo = ""
-                                    feedback = "Kiosk disarmed"
-                                }
-                            },
-                            enabled = kioskState.isArmed,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        Spacer(modifier = Modifier.height(PoeticsSpace.s8))
-
-                        // Clear
-                        PoeticsLink(
-                            text = "Clear selection",
-                            onClick = {
-                                selectedVideo = ""
-                                scope.launch { kioskManager.clearSelection() }
-                                feedback = "Selection cleared"
-                            },
-                            enabled = selectedVideo.isNotBlank(),
-                        )
                     }
                 }
             }
