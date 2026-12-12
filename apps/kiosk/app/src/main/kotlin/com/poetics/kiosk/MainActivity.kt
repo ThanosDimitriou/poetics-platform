@@ -21,6 +21,7 @@ import com.poetics.kiosk.playback.PlaybackState
 import com.poetics.kiosk.ui.screens.AdminScreen
 import com.poetics.kiosk.ui.screens.KioskPlaybackScreen
 import com.poetics.kiosk.ui.theme.PoeticsColors
+import com.poetics.kiosk.ui.theme.PoeticsKioskTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,10 +77,10 @@ class MainActivity : ComponentActivity() {
         AllFilesAccessPrompt.maybeAsk(this, isFreshStart = savedInstanceState == null, isBootAutoPlay = autoPlay)
 
         setContent {
-            KioskTheme {
+            PoeticsKioskTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = PoeticsColors.Background,
+                    color = PoeticsColors.Paper,
                 ) {
                     KioskContent(
                         activity = this@MainActivity,
@@ -273,25 +274,6 @@ private suspend fun waitForVideoFile(engine: KioskPlaybackEngine, videoFileName:
         delay(VIDEO_WAIT_STEP_MS)
         waited += VIDEO_WAIT_STEP_MS
     }
-}
-
-/**
- * Minimal theme wrapper using Poetics design tokens.
- */
-@Composable
-private fun KioskTheme(content: @Composable () -> Unit) {
-    androidx.compose.material3.MaterialTheme(
-        colorScheme = androidx.compose.material3.darkColorScheme(
-            background = PoeticsColors.Background,
-            surface = PoeticsColors.Surface,
-            primary = PoeticsColors.Cobalt,
-            onBackground = PoeticsColors.TextPrimary,
-            onSurface = PoeticsColors.TextPrimary,
-            onPrimary = PoeticsColors.Background,
-            error = PoeticsColors.Error,
-        ),
-        content = content,
-    )
 }
 
 /** Set media volume to 70% (scaled to system max). */

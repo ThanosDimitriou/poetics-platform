@@ -3,38 +3,30 @@ package com.poetics.kiosk.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Poetics Pods design tokens (§6.2).
- * Dark-first UI. Cobalt accent. Atmospheric, low-chrome.
+ * Poetics design tokens: the website's "Aperture" system, dark theme.
  *
- * Extracted from the headset app — same token values, no runtime coupling.
+ * The kiosk panel is seen in passthrough, so it always uses the dark set
+ * (a light paper panel glares in the headset). Seven roles, nothing else:
+ * no gradients, no tints of the accent, no glows, no status palette.
+ *
+ * Lens blue appears only on things that can be pressed (buttons, links,
+ * an active switch). Figures, highlights and selections are ink.
  */
 object PoeticsColors {
-    // ── Surfaces ────────────────────────────────────────────
-    val Background       = Color(0xFF09090C)
-    val Surface          = Color(0xFF111116)
-    val SurfaceVariant   = Color(0xFF141418)
-    val CardBackground   = Color(0xFF141418)
+    /** Ground of every screen. */
+    val Paper     = Color(0xFF121614)
+    /** Secondary ground: a selected row, a dialog, a quiet button fill. */
+    val PaperDeep = Color(0xFF1C211E)
+    /** 1px hairlines and outlines. Decoration only, never text. */
+    val Shade     = Color(0xFF3A423D)
+    /** Text, the wordmark, figures, anything highlighted. */
+    val Ink       = Color(0xFFF4F5F3)
+    /** Overlines, captions, descriptions, disabled text. */
+    val InkSoft   = Color(0xFF8A918B)
+    /** Only on what can be pressed. */
+    val Lens      = Color(0xFF8F9CFF)
+    /** Pressed / hover state of a lens control. */
+    val LensDeep  = Color(0xFFBCC4FF)
 
-    // ── Borders ─────────────────────────────────────────────
-    val Border           = Color(0x12FFFFFF)   // white at ~7% opacity
-    val BorderSubtle     = Color(0x0AFFFFFF)   // white at ~4%
-
-    // ── Accent ──────────────────────────────────────────────
-    val Cobalt           = Color(0xFF6EA8FE)
-    val CobaltDim        = Color(0xFF4A7FCC)
-    val CobaltGlow       = Color(0x336EA8FE)   // for subtle glows
-
-    // ── Text ────────────────────────────────────────────────
-    val TextPrimary      = Color(0xFFF0F0F4)
-    val TextSecondary    = Color(0xFF8E8E9A)
-    val TextTertiary     = Color(0xFF5A5A66)
-
-    // ── Status ──────────────────────────────────────────────
-    val Success          = Color(0xFF4ADE80)
-    val Warning          = Color(0xFFFBBF24)
-    val Error            = Color(0xFFF87171)
-
-    // ── Misc ────────────────────────────────────────────────
-    val Scrim            = Color(0xCC000000)    // 80% black overlay
-    val Transparent      = Color.Transparent
+    val Transparent = Color.Transparent
 }

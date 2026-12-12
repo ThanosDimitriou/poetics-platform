@@ -10,8 +10,8 @@ import java.time.temporal.TemporalAdjusters
  * Windowing mode for the "Week" column and KPI card.
  */
 enum class WeekWindowMode(val toggleLabel: String, val kpiLabel: String) {
-    ROLLING_7D("7D", "THIS WEEK (7D)"),
-    CALENDAR_WEEK("Mon–Sun", "THIS WEEK (MON–SUN)"),
+    ROLLING_7D("7 days", "This week (7 days)"),
+    CALENDAR_WEEK("Mon–Sun", "This week (Mon–Sun)"),
 }
 
 /**
