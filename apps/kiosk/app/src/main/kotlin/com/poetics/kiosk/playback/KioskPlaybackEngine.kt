@@ -72,17 +72,27 @@ class KioskPlaybackEngine(
     /** Film last handed to the spatial activity; a running player is reused only for the same film. */
     private var lastSpatialVideoFileName: String? = null
 
-    /** True if a KioskSpatialPlaybackActivity (in the :vr process) is still in one of this app's tasks. */
+    /**
+     * True if a KioskSpatialPlaybackActivity (in the :vr process) is still alive.
+     * appTasks reads the Recents list, which leaves out the player (excludeFromRecents),
+     * so the live task list (getRunningTasks, still allowed for the app's own tasks) is checked too.
+     */
+    @Suppress("DEPRECATION")
     fun isSpatialPlayerAlive(): Boolean {
         val am = appContext.getSystemService(ActivityManager::class.java) ?: return false
         val name = KioskSpatialPlaybackActivity::class.java.name
-        return am.appTasks.any { task ->
+        val inRunning = runCatching {
+            am.getRunningTasks(20).any { it.baseActivity?.className == name || it.topActivity?.className == name }
+        }.getOrDefault(false)
+        val inAppTasks = am.appTasks.any { task ->
             // taskInfo throws if the task disappeared between listing and reading it.
             runCatching {
                 val info = task.taskInfo
                 info.baseActivity?.className == name || info.topActivity?.className == name
             }.getOrDefault(false)
         }
+        Log.i(TAG, "Spatial player alive check: runningTasks=$inRunning appTasks=$inAppTasks")
+        return inRunning || inAppTasks
     }
 
     /** True if [videoFileName] can be read from the active video folder right now. */

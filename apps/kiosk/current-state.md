@@ -68,7 +68,7 @@ MainActivity sets `adminExitPending`, then on resume calls `justReturnedFromSpat
 Any other spatial exit (file not found, player error, the system closing the VR activity during a slow cold boot)
 only resets the engine: the kiosk stays armed and the film plays again on the next wake or boot.
 Before auto-play, MainActivity waits up to 60 s for the film file to become readable (shared storage can be late after a cold boot).
-If a spatial player for the same film is still alive in one of the app's tasks, `launchSpatialPlayback` brings it to front
+If a spatial player for the same film is still alive (checked in the live task list — `getRunningTasks`, since `appTasks` omits the excludeFromRecents player), `launchSpatialPlayback` brings it to front
 (`FLAG_ACTIVITY_REORDER_TO_FRONT`) instead of clearing the task and starting a new one. Two Spatial SDK sessions in the
 `:vr` process left the new one with sound but no video (passthrough) after a long sleep. The running player restarts the film itself in `onResume`.
 
