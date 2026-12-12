@@ -1,5 +1,4 @@
 package com.poetics.kiosk.playback
-
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -28,6 +27,7 @@ import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.*
 import com.meta.spatial.vr.VRFeature
 import com.poetics.kiosk.Constants
+import com.poetics.kiosk.MainActivity
 import com.poetics.kiosk.VideoStorage
 import com.poetics.kiosk.data.PlaybackAnalyticsStore
 import java.io.File
@@ -259,7 +259,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
             now() - minOf(volDownHeldMs, volUpHeldMs) >= ADMIN_EXIT_HOLD_MS) {
             Log.i(TAG, "Volume button combo held ${ADMIN_EXIT_HOLD_MS}ms — admin exit")
             volDownHeldMs = 0; volUpHeldMs = 0
-            disarmAndFinish()
+            adminExit()
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -379,7 +379,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
                     }
                 }
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    Log.e(TAG, "Player error: ${error.message}", error); disarmAndFinish()
+                    Log.e(TAG, "Player error: ${error.message}", error); finishKeepArmed()
                 }
                 override fun onCues(cues: List<Cue>) {
                     cueText(cues).let { currentSubtitleText = it; applySubtitleText(it) }
@@ -470,9 +470,23 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     // ── Exit ————————————————————————————————————————————————
 
-    /** Finish spatial playback.
-     *  MainActivity (main process) handles disarm + engine cleanup on resume. */
-    private fun disarmAndFinish() {
+    /** Deliberate exit (volume combo): tell MainActivity to disarm, then close.
+     *  DataStore writes from this :vr process don't reach the main process reliably,
+     *  so the main process does the disarm when it receives [MainActivity.EXTRA_ADMIN_EXIT]. */
+    private fun adminExit() {
+        if (isFinishing) return; isFinishing = true
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(MainActivity.EXTRA_ADMIN_EXIT, true)
+            }
+        )
+        finish()
+    }
+
+    /** Close after a failure (missing file, player error). The kiosk stays armed,
+     *  so the film is tried again on the next wake or boot. */
+    private fun finishKeepArmed() {
         if (isFinishing) return; isFinishing = true
         finish()
     }

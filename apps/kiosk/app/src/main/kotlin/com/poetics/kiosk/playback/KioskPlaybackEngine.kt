@@ -61,6 +61,16 @@ class KioskPlaybackEngine(
     private val _currentVideoFormat = MutableStateFlow(VideoFormat.FLAT_2D)
     val currentVideoFormat: StateFlow<VideoFormat> = _currentVideoFormat.asStateFlow()
 
+    /**
+     * Set when the spatial activity was left on purpose (volume combo). Read and cleared
+     * by MainActivity, which disarms only in that case; any other spatial exit keeps the kiosk armed.
+     */
+    @Volatile
+    var adminExitPending: Boolean = false
+
+    /** True if [videoFileName] can be read from the active video folder right now. */
+    fun hasVideoFile(videoFileName: String): Boolean = File(videoDir, videoFileName).exists()
+
     // ── Player (flat only) ──────────────────────────────────
 
     private var player: ExoPlayer? = null

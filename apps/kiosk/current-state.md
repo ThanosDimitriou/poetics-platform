@@ -63,8 +63,11 @@ UI (AdminScreen / KioskContent)
 
 ### Admin Exit
 
-Volume Up + Volume Down held 3 seconds → `disarmAndFinish()` → `finish()`.
-MainActivity detects `isSpatialPlaying` on resume → calls `justReturnedFromSpatial()` + `kioskManager.disarm()`.
+Volume Up + Volume Down held 3 seconds → `adminExit()` starts MainActivity with `EXTRA_ADMIN_EXIT` → `finish()`.
+MainActivity sets `adminExitPending`, then on resume calls `justReturnedFromSpatial()` + `kioskManager.disarm()`.
+Any other spatial exit (file not found, player error, the system closing the VR activity during a slow cold boot)
+only resets the engine: the kiosk stays armed and the film plays again on the next wake or boot.
+Before auto-play, MainActivity waits up to 60 s for the film file to become readable (shared storage can be late after a cold boot).
 
 ---
 

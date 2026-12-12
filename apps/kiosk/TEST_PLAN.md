@@ -248,7 +248,7 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 **Expected**:
 - Spatial activity finishes, returns to idle.
 - Kiosk disarmed (cross-process: MainActivity on resume).
-- Logcat: `Volume button combo held 3000ms — admin exit` then `Cleaning up after spatial playback exit — disarming kiosk`.
+- Logcat: `Volume button combo held 3000ms — admin exit` then `Admin exit requested from spatial playback` and `Spatial playback left via admin exit — disarming kiosk`.
 
 ### TC-8.2 No stale spatial resume
 **Steps**: Volume-combo exit → re-arm → play again.
@@ -259,11 +259,15 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 ```bash
 echo "" | $ADB shell "cat - > /sdcard/Android/media/com.poetics.kiosk/bad_360.mp4"
 ```
-**Expected**: Graceful error handling — spatial finishes or flat shows ERROR state and exits lock task. No crash.
+**Expected**: Graceful error handling — spatial finishes or flat shows ERROR state and exits lock task. No crash. The kiosk stays armed (only a deliberate exit disarms); log `Spatial playback closed without admin exit — kiosk stays armed`.
 
 ### TC-8.4 Rapid arm/disarm
 **Steps**: Arm → disarm → re-arm quickly several times.
 **Expected**: No crash, no double playback, state consistent.
+
+### TC-8.6 Armed film survives a long power-off
+**Steps**: Arm a 360 film → power the headset off → leave it off for a day (or until the battery is flat, then charge) → power on.
+**Expected**: The film starts. If storage is late, logcat shows `Waiting for video … to become readable` and then `Auto-play triggered`. Never `disarming kiosk` without a volume-combo exit.
 
 ### TC-8.5 Optional screen capture for flash verification
 ```bash
