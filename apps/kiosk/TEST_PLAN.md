@@ -176,6 +176,28 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 **Steps**: Sleep/wake 3–4× consecutively.
 **Expected**: Every wake reliably restarts from intro. No black screen, frozen frame, stuck audio, or crash.
 
+### TC-4.5 Sleep pauses the player
+**Steps**: Take the headset off mid-film and let it fall asleep (~15 s).
+**Expected**:
+- Logcat: `Headset sleep — pausing playback (screen off)` within ~2 s of sleep.
+- `adb shell dumpsys audio | grep -c "state:started"` shows no running track from `com.poetics.kiosk:vr`.
+- The wake still restarts from the intro (TC-4.1).
+
+### TC-4.6 Player memory stays bounded across a session
+**Steps**: Run a multi-hour visitor schedule (full viewings plus 5–45 min idles). Sample `adb shell dumpsys meminfo com.poetics.kiosk:vr | grep "TOTAL PSS"` before each wake.
+**Expected**:
+- Memory grows while asleep (~30 MB/min — Spatial SDK, see current-state.md issue D) but falls back to ~400 MB within ~30 s of each wake.
+- No `lowmemorykiller ... com.poetics.kiosk:vr` line during the session.
+
+### TC-4.7 Player process killed while asleep (low-memory kill)
+**Steps**:
+1. Sleep the headset mid-film.
+2. Kill the player process the way the low-memory killer does. Release builds can't be killed from the shell, so either add a temporary key that calls `Process.killProcess(myPid())` (this is how v1.2.1 was tested) or leave the headset asleep for ~3 h until a real low-memory kill happens.
+3. Wake.
+**Expected**:
+- Logcat: `Recreated after the player process died … handing back for a clean start`, then `Spatial player was recreated after its process died — relaunching it fresh`.
+- The film starts from the intro. **Never** passthrough with film audio (the v1.2.0 field failure).
+
 ---
 
 ## 5. Flat (2D) Playback Tests

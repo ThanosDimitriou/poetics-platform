@@ -69,6 +69,14 @@ class KioskPlaybackEngine(
     @Volatile
     var adminExitPending: Boolean = false
 
+    /**
+     * Set when the spatial activity was recreated by the system after its process died
+     * (e.g. killed for memory) and handed control back. MainActivity then starts a fresh
+     * player at once instead of waiting for the next wake.
+     */
+    @Volatile
+    var relaunchPending: Boolean = false
+
     /** Film last handed to the spatial activity; a running player is reused only for the same film. */
     private var lastSpatialVideoFileName: String? = null
 
@@ -167,6 +175,7 @@ class KioskPlaybackEngine(
             putExtra(KioskSpatialPlaybackActivity.EXTRA_PROJECTION, format.projection.name)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_STEREO_MODE, format.stereoMode.name)
             putExtra(KioskSpatialPlaybackActivity.EXTRA_SUBTITLES_ENABLED, enableSubtitles)
+            putExtra(KioskSpatialPlaybackActivity.EXTRA_LAUNCH_ELAPSED, android.os.SystemClock.elapsedRealtime())
             if (introFileName != null) {
                 putExtra(KioskSpatialPlaybackActivity.EXTRA_INTRO_VIDEO_FILE_NAME, introFileName)
             }

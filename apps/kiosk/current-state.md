@@ -174,6 +174,18 @@ If a spatial player for the same film is still alive (checked in the live task l
 
 **Verification**: Panel switch `1001→1002` confirmed in logcat. Visual observation of Genesis+intro pending.
 
+### D. Player Memory Growth While Asleep — **MITIGATED 2026-12-14 (v1.2.1)**
+
+**Symptom** (v1.0.1 → v1.2.0): The `:vr` player process grew without bound during a day of use (≈440 MB → 6 GB over ~4 h of sleeps and viewings). The low-memory killer then killed it on a wake; Android recreated the activity without VR focus and the visitor saw passthrough with the film's audio.
+
+**Cause**: The player was never paused on sleep — ExoPlayer kept "playing" into a surface nobody drained. Introduced by `6de2625` (2026-06-21).
+
+**Fix** (`KioskSpatialPlaybackActivity.kt`, `KioskPlaybackEngine.kt`, `MainActivity.kt`):
+- Pause on `ACTION_SCREEN_OFF`, and 1.5 s after `onPause` if the headset is no longer interactive. Wake still restarts from the intro.
+- If the activity is recreated after its process died (saved state, or a launch more than 60 s old), it hands back to `MainActivity` with `EXTRA_RELAUNCH_PLAYER` and kills its own process; `MainActivity` relaunches the player fresh.
+
+**Still open**: Memory still grows ≈30 MB/min while the headset is asleep or the player is hidden (e.g. behind Meta's "Finding position in room" screen) — the Spatial SDK keeps its render loop running. It is released on every wake (1,015 MB → 410 MB), so only ~3 h of continuous sleep reaches the kill threshold, and the recovery above then restarts the film cleanly. Release from > 1 GB on wake has not been verified yet.
+
 ### C. Dual-Panel Complexity
 
 The dual-panel architecture (MONO + STEREO) adds significant complexity to `KioskSpatialPlaybackActivity`. Panel visibility toggling, surface switching, and format detection interleave in ways that create subtle timing bugs.

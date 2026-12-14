@@ -1,12 +1,16 @@
 package com.poetics.kiosk.playback
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
@@ -54,13 +58,39 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     private val LIFECYCLE_PAUSE_GRACE_MS = 1_500L
     private val handler = Handler(Looper.getMainLooper())
+    /** True between onResume and onPause. */
+    private var isResumedNow: Boolean = false
+    /** True once the player was paused because the headset went to sleep. */
+    private var sleepPaused: Boolean = false
+
+    // A paused-but-alive player must not keep decoding while the headset sleeps:
+    // with rendering off the 360 pipeline stays "playing" against a surface nobody
+    // drains, and the :vr native heap grew by gigabytes over long sleeps.
     private val lifecyclePauseRunnable = Runnable {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (!isFinishing && exoPlayer != null && pm?.isInteractive == false) {
-            Log.i(TAG, "Headset sleep — pausing playback")
-            exoPlayer?.pause()
-            pausedByLifecycle = true
+        if (pm?.isInteractive == false) pauseForSleep("onPause + ${LIFECYCLE_PAUSE_GRACE_MS}ms")
+    }
+
+    /** Safety net: catches a sleep that does not come with an onPause of its own,
+     *  and a wake that does not come with an onResume. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> pauseForSleep("screen off")
+                Intent.ACTION_SCREEN_ON -> if (isResumedNow && sleepPaused) {
+                    Log.i(TAG, "Screen on while still resumed — restarting playback")
+                    restartFromBeginning()
+                }
+            }
         }
+    }
+
+    private fun pauseForSleep(reason: String) {
+        val p = exoPlayer ?: return
+        if (isFinishing || sleepPaused) return
+        Log.i(TAG, "Headset sleep — pausing playback ($reason)")
+        p.pause()
+        sleepPaused = true
     }
 
     private val VIDEO_PANEL_ID_MONO = 1001
@@ -90,6 +120,21 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         analyticsStore = PlaybackAnalyticsStore(applicationContext)
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         Log.i(TAG, "onCreate — instance=${this.hashCode()} taskId=${taskId}")
+        // After its process dies (e.g. the low-memory killer), the system recreates this
+        // activity from its old launch intent. That instance never gets VR focus: sound
+        // plays but the viewer sees passthrough. Hand back to the kiosk for a clean launch.
+        val launchedAt = intent.getLongExtra(EXTRA_LAUNCH_ELAPSED, 0L)
+        val launchAgeMs = SystemClock.elapsedRealtime() - launchedAt
+        if (savedInstanceState != null || (launchedAt > 0L && launchAgeMs > STALE_LAUNCH_MS)) {
+            Log.w(TAG, "Recreated after the player process died (saved=${savedInstanceState != null} launchAge=${launchAgeMs}ms) — handing back for a clean start")
+            handBackForCleanStart()
+            return
+        }
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
         processIntent(intent)
     }
 
@@ -117,19 +162,32 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     override fun onPause() {
         super.onPause()
-        handler.removeCallbacks(lifecyclePauseRunnable)
-        // Mark for resume handling, but don't pause the player —
-        // keeping the decoder primed avoids rebuffering delay on wake.
+        isResumedNow = false
         pausedByLifecycle = true
+        // Pause only if this pause is the headset going to sleep (screen off after
+        // the grace period); other pauses (system dialogs, task reorder) keep playing.
+        // Wake restarts from the intro anyway, so nothing primed is lost.
+        handler.removeCallbacks(lifecyclePauseRunnable)
+        handler.postDelayed(lifecyclePauseRunnable, LIFECYCLE_PAUSE_GRACE_MS)
     }
 
     override fun onResume() {
         super.onResume()
+        isResumedNow = true
         handler.removeCallbacks(lifecyclePauseRunnable)
         if (!pausedByLifecycle || exoPlayer == null) return
         pausedByLifecycle = false
+        restartFromBeginning()
+        // A resume can arrive while the headset is still asleep (seen right after
+        // sleep on Horizon OS). Re-check shortly: the runnable pauses only if the
+        // screen is off, and SCREEN_ON then restarts playback on the real wake.
+        handler.postDelayed(lifecyclePauseRunnable, LIFECYCLE_PAUSE_GRACE_MS)
+    }
 
-        val p = exoPlayer!!
+    /** Restart the experience from the intro (or the start of the main film). */
+    private fun restartFromBeginning() {
+        sleepPaused = false
+        val p = exoPlayer ?: return
         val introFileName = intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
         val introFile = introFileName?.let { File(videoDir(), it).takeIf { f -> f.exists() } }
 
@@ -237,6 +295,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(screenReceiver) }
         exoPlayer?.release(); exoPlayer = null
         currentSurface = null; monoSurface = null; stereoScreen = null
         subtitleTextView = null
@@ -281,6 +340,7 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     /** Called when either panel surface is ready. Starts playback once both are ready. */
     private fun onSurfaceReady() {
+        if (isFinishing) return
         val mono = monoSurface ?: return
         val stereo = stereoScreen ?: return
         if (exoPlayer != null) return  // already started
@@ -484,6 +544,22 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         finish()
     }
 
+    /** Recreated instance: ask the kiosk to start a fresh player, then end this process
+     *  so the next player gets a clean :vr process and a normal launch (with VR focus). */
+    private fun handBackForCleanStart() {
+        isFinishing = true
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(MainActivity.EXTRA_RELAUNCH_PLAYER, true)
+            }
+        )
+        finish()
+        // End now, before the kiosk's relaunch arrives, so it cannot land in this process
+        // (two Spatial SDK sessions in one process lose the video).
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
     /** Close after a failure (missing file, player error). The kiosk stays armed,
      *  so the film is tried again on the next wake or boot. */
     private fun finishKeepArmed() {
@@ -541,5 +617,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         const val EXTRA_STEREO_MODE = "video_stereo_mode"
         const val EXTRA_SUBTITLES_ENABLED = "subtitles_enabled"
         const val EXTRA_INTRO_VIDEO_FILE_NAME = "intro_video_file_name"
+        /** elapsedRealtime() when the kiosk launched this player; tells a fresh launch from a recreation. */
+        const val EXTRA_LAUNCH_ELAPSED = "launch_elapsed"
+        private const val STALE_LAUNCH_MS = 60_000L
     }
 }

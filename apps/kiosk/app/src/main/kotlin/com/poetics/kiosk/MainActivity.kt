@@ -108,6 +108,11 @@ class MainActivity : ComponentActivity() {
             playbackEngine.adminExitPending = true
             intent.removeExtra(EXTRA_ADMIN_EXIT)
         }
+        if (intent?.getBooleanExtra(EXTRA_RELAUNCH_PLAYER, false) == true) {
+            Log.i(TAG, "Spatial player was recreated after its process died — relaunching it fresh")
+            playbackEngine.relaunchPending = true
+            intent.removeExtra(EXTRA_RELAUNCH_PLAYER)
+        }
     }
 
     override fun onResume() {
@@ -126,6 +131,9 @@ class MainActivity : ComponentActivity() {
 
         /** Sent by KioskSpatialPlaybackActivity when the volume combo is held: disarm the kiosk. */
         const val EXTRA_ADMIN_EXIT = "admin_exit"
+
+        /** Sent by KioskSpatialPlaybackActivity when it was recreated after process death: start a fresh player. */
+        const val EXTRA_RELAUNCH_PLAYER = "relaunch_player"
     }
 }
 
@@ -169,6 +177,8 @@ private fun KioskContent(
         // the film plays again on the next wake or boot. DataStore writes from :vr don't
         // propagate reliably, so the disarm happens here in the main process.
         val adminExit = playbackEngine.adminExitPending
+        val relaunch = playbackEngine.relaunchPending && !adminExit
+        if (relaunch) playbackEngine.relaunchPending = false
         if (playbackEngine.isSpatialPlaying.value || adminExit) {
             playbackEngine.justReturnedFromSpatial()
             analyticsStore.refresh()
@@ -179,7 +189,9 @@ private fun KioskContent(
             } else {
                 Log.i("KioskContent", "Spatial playback closed without admin exit — kiosk stays armed")
             }
-            return@LaunchedEffect  // don't auto-play on the resume that cleans up spatial
+            // Don't auto-play on the resume that cleans up spatial — unless the player
+            // handed back after being recreated, where the viewer is waiting for the film.
+            if (!relaunch) return@LaunchedEffect
         }
 
         if (kioskState.isArmed && !kioskState.selectedVideo.isNullOrBlank()) {
