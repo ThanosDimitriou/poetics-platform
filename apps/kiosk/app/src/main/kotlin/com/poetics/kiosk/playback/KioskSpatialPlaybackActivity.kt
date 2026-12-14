@@ -62,6 +62,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
     private var isResumedNow: Boolean = false
     /** True once the player was paused because the headset went to sleep. */
     private var sleepPaused: Boolean = false
+    /** elapsedRealtime() when the player was paused for sleep; 0 while awake. */
+    private var sleepStartedAt: Long = 0L
 
     // A paused-but-alive player must not keep decoding while the headset sleeps:
     // with rendering off the 360 pipeline stays "playing" against a surface nobody
@@ -91,6 +93,22 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         Log.i(TAG, "Headset sleep — pausing playback ($reason)")
         p.pause()
         sleepPaused = true
+        sleepStartedAt = SystemClock.elapsedRealtime()
+    }
+
+    /** After a long sleep the Spatial SDK keeps growing the native heap even once the film
+     *  plays again (seen: +130 MB/min after a 45-minute sleep, until the low-memory killer
+     *  ends the process). Only a fresh :vr process clears it, so start one on such a wake. */
+    private fun freshPlayerReason(): String? {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isInteractive == false) return null   // still asleep: SCREEN_ON decides later
+        val sleptMs = if (sleepStartedAt > 0L) SystemClock.elapsedRealtime() - sleepStartedAt else 0L
+        val heapMb = android.os.Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
+        return when {
+            sleptMs > LONG_SLEEP_MS -> "slept ${sleptMs / 60_000} min"
+            heapMb > FRESH_PLAYER_HEAP_MB -> "native heap ${heapMb} MB"
+            else -> null
+        }
     }
 
     private val VIDEO_PANEL_ID_MONO = 1001
@@ -186,7 +204,13 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     /** Restart the experience from the intro (or the start of the main film). */
     private fun restartFromBeginning() {
+        freshPlayerReason()?.let { reason ->
+            Log.i(TAG, "Headset woke — starting a fresh player process ($reason)")
+            handBackForCleanStart()
+            return
+        }
         sleepPaused = false
+        sleepStartedAt = 0L
         val p = exoPlayer ?: return
         val introFileName = intent.getStringExtra(EXTRA_INTRO_VIDEO_FILE_NAME)
         val introFile = introFileName?.let { File(videoDir(), it).takeIf { f -> f.exists() } }
@@ -544,8 +568,9 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         finish()
     }
 
-    /** Recreated instance: ask the kiosk to start a fresh player, then end this process
-     *  so the next player gets a clean :vr process and a normal launch (with VR focus). */
+    /** Ask the kiosk to start a fresh player, then end this process so the next player gets
+     *  a clean :vr process and a normal launch (with VR focus). Used for a recreated
+     *  instance and for a wake after a long sleep. */
     private fun handBackForCleanStart() {
         isFinishing = true
         startActivity(
@@ -620,5 +645,9 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         /** elapsedRealtime() when the kiosk launched this player; tells a fresh launch from a recreation. */
         const val EXTRA_LAUNCH_ELAPSED = "launch_elapsed"
         private const val STALE_LAUNCH_MS = 60_000L
+        /** A wake after a sleep longer than this starts a fresh player process. */
+        private const val LONG_SLEEP_MS = 15 * 60_000L
+        /** A wake with more native heap than this starts a fresh player process. */
+        private const val FRESH_PLAYER_HEAP_MB = 700L
     }
 }

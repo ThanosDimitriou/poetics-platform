@@ -186,7 +186,8 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 ### TC-4.6 Player memory stays bounded across a session
 **Steps**: Run a multi-hour visitor schedule (full viewings plus 5–45 min idles). Sample `adb shell dumpsys meminfo com.poetics.kiosk:vr | grep "TOTAL PSS"` before each wake.
 **Expected**:
-- Memory grows while asleep (~30 MB/min — Spatial SDK, see current-state.md issue D) but falls back to ~400 MB within ~30 s of each wake.
+- Memory grows while asleep (~30 MB/min — Spatial SDK, see current-state.md issue D). After a sleep of 15 min or less it falls back to ~300–400 MB within ~30 s of the wake; after a longer sleep the wake starts a fresh player (TC-4.8).
+- Memory stays flat (±20 MB) while the film plays after a wake.
 - No `lowmemorykiller ... com.poetics.kiosk:vr` line during the session.
 
 ### TC-4.7 Player process killed while asleep (low-memory kill)
@@ -197,6 +198,14 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 **Expected**:
 - Logcat: `Recreated after the player process died … handing back for a clean start`, then `Spatial player was recreated after its process died — relaunching it fresh`.
 - The film starts from the intro. **Never** passthrough with film audio (the v1.2.0 field failure).
+
+### TC-4.8 Long sleep starts a fresh player on wake (v1.2.2)
+**Steps**: Sleep the headset mid-film for more than 15 min (or until the player's native heap passes 700 MB), then wake.
+**Expected**:
+- Logcat: `Headset woke — starting a fresh player process (slept N min)` (or `(native heap N MB)`), then a new `com.poetics.kiosk:vr` PID and `Playback starting`.
+- The film starts from the intro within ~10 s; PSS ~300–400 MB and flat while playing.
+- A sleep of 15 min or less keeps the same PID (no fresh player).
+- Sleeping again within 2 s of the wake must not leave passthrough or a stuck player; the next wake plays.
 
 ---
 
