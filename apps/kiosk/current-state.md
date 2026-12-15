@@ -174,7 +174,7 @@ If a spatial player for the same film is still alive (checked in the live task l
 
 **Verification**: Panel switch `1001→1002` confirmed in logcat. Visual observation of Genesis+intro pending.
 
-### D. Player Memory Growth While Asleep — **MITIGATED 2026-12-14 (v1.2.1, v1.2.2)**
+### D. Player Memory Growth While Asleep — **FIXED 2026-12-15 (v1.2.1–v1.2.3)**
 
 **Symptom** (v1.0.1 → v1.2.0): The `:vr` player process grew without bound during a day of use (≈440 MB → 6 GB over ~4 h of sleeps and viewings). The low-memory killer then killed it on a wake; Android recreated the activity without VR focus and the visitor saw passthrough with the film's audio.
 
@@ -185,9 +185,10 @@ If a spatial player for the same film is still alive (checked in the live task l
 - v1.2.1: if the activity is recreated after its process died (saved state, or a launch more than 60 s old), it hands back to `MainActivity` with `EXTRA_RELAUNCH_PLAYER` and kills its own process; `MainActivity` relaunches the player fresh. Verified on real overnight low-memory kills (6–7 GB).
 - v1.2.2: a wake after more than 15 min asleep (`LONG_SLEEP_MS`), or with a native heap above 700 MB (`FRESH_PLAYER_HEAP_MB`), takes the same hand-back to start a fresh player process. After a long sleep the old process does **not** give its memory back: from ~2 GB it kept growing ~130 MB/min while playing. Short sleeps keep the same player, whose memory is released on wake.
 
-**Still open**:
-- Memory still grows ≈30 MB/min while the headset is asleep with the player open (6.2 GB after ~3 h). Past ~5 GB Android starts killing Meta services (e.g. `horizonos.openxr.runtimebroker`) and eventually the player; the hand-back recovers the film on wake, but the relaunch from the background logs a "BAL hardening" warning and could be blocked by a future OS update. Planned: release the player after ~15 min asleep instead of on wake.
-- A player that **crashes** (rather than being recreated) leaves `MainActivity` treating the next resume as a normal close, so the first wake shows no film and the second wake plays. Pre-dates v1.2.x.
+- v1.2.3: after 15 min asleep (`LONG_SLEEP_MS`) the player releases itself (`sleepReleaseRunnable`: release ExoPlayer, finish, kill the `:vr` process), so memory never passes ~850 MB. The v1.2.2 wake check stays as a fallback in case the timer lags while the CPU sleeps.
+- v1.2.3: when `MainActivity` resumes and the player is gone without an admin exit or a failure (released, killed for memory, crashed), and the headset is awake, it starts the film on that resume (`Spatial player is gone (ran Ns) — starting the film again`). Before, the first wake after a player crash showed no film and only the second wake played. Guards: a player that closed after an error sends `EXTRA_PLAYER_FAILED` and is retried on the next wake only; a player that died within 30 s of its launch (`MIN_RUN_BEFORE_REPLAY_MS`) is not restarted at once, so a crash cannot loop. This also removes the background relaunch (and its "BAL hardening" warning) from the long-sleep path.
+
+**Verified** (Quest 3S, 2026-12-15): v1.2.2 — 90-min day run 20/20 and overnight run 87/87 (gaps 3–45 min, a full viewing, a 3.5 h sleep to 7.1 GB with a low-memory kill on wake recovered in ~4 s, race/storm/strap stress). v1.2.3-rc1 — 12/12: two crashes while asleep each played on the first wake, a 17-min sleep released the player at 15 min (852 MB) and the wake started a fresh one in ~4 s, the next visitor reused it.
 
 ### C. Dual-Panel Complexity
 

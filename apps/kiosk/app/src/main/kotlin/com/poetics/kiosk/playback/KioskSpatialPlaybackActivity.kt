@@ -94,6 +94,22 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         p.pause()
         sleepPaused = true
         sleepStartedAt = SystemClock.elapsedRealtime()
+        handler.removeCallbacks(sleepReleaseRunnable)
+        handler.postDelayed(sleepReleaseRunnable, LONG_SLEEP_MS)
+    }
+
+    // While the headset sleeps the Spatial SDK grows this process by ~30 MB/min, and only
+    // ending the process gives it back. After a long sleep, end the player; the kiosk starts
+    // a fresh one on the next wake (MainActivity sees the player gone and plays the film).
+    private val sleepReleaseRunnable = Runnable {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (isFinishing || !sleepPaused || pm?.isInteractive != false) return@Runnable
+        val sleptMin = (SystemClock.elapsedRealtime() - sleepStartedAt) / 60_000
+        Log.i(TAG, "Asleep for $sleptMin min — releasing the player; the next wake starts a fresh one")
+        isFinishing = true
+        exoPlayer?.release(); exoPlayer = null
+        finish()
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     /** After a long sleep the Spatial SDK keeps growing the native heap even once the film
@@ -204,6 +220,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
 
     /** Restart the experience from the intro (or the start of the main film). */
     private fun restartFromBeginning() {
+        handler.removeCallbacks(sleepReleaseRunnable)
+        // Fallback for a release that did not run (the timer can lag while the CPU sleeps).
         freshPlayerReason()?.let { reason ->
             Log.i(TAG, "Headset woke — starting a fresh player process ($reason)")
             handBackForCleanStart()
@@ -589,6 +607,14 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
      *  so the film is tried again on the next wake or boot. */
     private fun finishKeepArmed() {
         if (isFinishing) return; isFinishing = true
+        // Tell the kiosk this player failed, so it does not start the film again at once
+        // (it would fail again); the next wake or boot tries again.
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(MainActivity.EXTRA_PLAYER_FAILED, true)
+            }
+        )
         finish()
     }
 
@@ -645,7 +671,8 @@ class KioskSpatialPlaybackActivity : AppSystemActivity() {
         /** elapsedRealtime() when the kiosk launched this player; tells a fresh launch from a recreation. */
         const val EXTRA_LAUNCH_ELAPSED = "launch_elapsed"
         private const val STALE_LAUNCH_MS = 60_000L
-        /** A wake after a sleep longer than this starts a fresh player process. */
+        /** After this long asleep the player releases itself; a wake after a longer sleep
+         *  (if the release did not run) starts a fresh player process. */
         private const val LONG_SLEEP_MS = 15 * 60_000L
         /** A wake with more native heap than this starts a fresh player process. */
         private const val FRESH_PLAYER_HEAP_MB = 700L

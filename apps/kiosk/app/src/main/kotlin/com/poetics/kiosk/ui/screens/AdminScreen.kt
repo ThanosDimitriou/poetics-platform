@@ -39,7 +39,7 @@ import com.poetics.kiosk.ui.theme.PoeticsLink
 import com.poetics.kiosk.ui.theme.PoeticsShapes
 import com.poetics.kiosk.ui.theme.PoeticsSpace
 import com.poetics.kiosk.ui.theme.PoeticsType
-import com.poetics.kiosk.ui.theme.PoeticsWordmark
+import com.poetics.kiosk.ui.theme.PoeticsWordmarkWithVersion
 import com.poetics.kiosk.ui.theme.Segmented
 import com.poetics.kiosk.ui.theme.StateDot
 import com.poetics.kiosk.ui.theme.Tag
@@ -95,7 +95,7 @@ fun AdminScreen(
                     .padding(horizontal = Margin, vertical = PoeticsSpace.s20),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PoeticsWordmark(height = 20.dp)
+                PoeticsWordmarkWithVersion(height = 20.dp)
                 Spacer(modifier = Modifier.width(PoeticsSpace.s48))
                 Segmented(
                     options = AdminTab.entries,

@@ -25,7 +25,7 @@ import com.poetics.kiosk.ui.theme.PoeticsLink
 import com.poetics.kiosk.ui.theme.PoeticsShapes
 import com.poetics.kiosk.ui.theme.PoeticsSpace
 import com.poetics.kiosk.ui.theme.PoeticsType
-import com.poetics.kiosk.ui.theme.PoeticsWordmark
+import com.poetics.kiosk.ui.theme.PoeticsWordmarkWithVersion
 import com.poetics.kiosk.ui.theme.StateDot
 
 /**
@@ -128,7 +128,7 @@ fun KioskPlaybackScreen(
                         .widthIn(max = 720.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    PoeticsWordmark(height = 32.dp)
+                    PoeticsWordmarkWithVersion(height = 32.dp)
                     Spacer(modifier = Modifier.height(PoeticsSpace.s64))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StateDot(on = kioskState.isArmed)

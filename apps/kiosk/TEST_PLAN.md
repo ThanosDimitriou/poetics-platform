@@ -186,7 +186,7 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 ### TC-4.6 Player memory stays bounded across a session
 **Steps**: Run a multi-hour visitor schedule (full viewings plus 5–45 min idles). Sample `adb shell dumpsys meminfo com.poetics.kiosk:vr | grep "TOTAL PSS"` before each wake.
 **Expected**:
-- Memory grows while asleep (~30 MB/min — Spatial SDK, see current-state.md issue D). After a sleep of 15 min or less it falls back to ~300–400 MB within ~30 s of the wake; after a longer sleep the wake starts a fresh player (TC-4.8).
+- Memory grows while asleep (~30 MB/min — Spatial SDK, see current-state.md issue D). After a sleep of 15 min or less it falls back to ~300–400 MB within ~30 s of the wake. At 15 min asleep the player releases itself (TC-4.9), so it never passes ~800 MB.
 - Memory stays flat (±20 MB) while the film plays after a wake.
 - No `lowmemorykiller ... com.poetics.kiosk:vr` line during the session.
 
@@ -195,17 +195,27 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 1. Sleep the headset mid-film.
 2. Kill the player process the way the low-memory killer does. Release builds can't be killed from the shell, so either add a temporary key that calls `Process.killProcess(myPid())` (this is how v1.2.1 was tested) or leave the headset asleep for ~3 h until a real low-memory kill happens.
 3. Wake.
+   `adb shell am crash <vr pid>` also works on release builds and covers a player crash.
 **Expected**:
-- Logcat: `Recreated after the player process died … handing back for a clean start`, then `Spatial player was recreated after its process died — relaunching it fresh`.
-- The film starts from the intro. **Never** passthrough with film audio (the v1.2.0 field failure).
+- Logcat: either `Recreated after the player process died … handing back for a clean start`, then `Spatial player was recreated after its process died — relaunching it fresh`; or (since v1.2.3) `Spatial player is gone (ran Ns) — starting the film again`.
+- The film starts from the intro on the **first** wake. **Never** passthrough with film audio (the v1.2.0 field failure), and never a first wake with no film (v1.2.2 and earlier).
 
 ### TC-4.8 Long sleep starts a fresh player on wake (v1.2.2)
+Since v1.2.3 this is the fallback for when the release in TC-4.9 did not run.
 **Steps**: Sleep the headset mid-film for more than 15 min (or until the player's native heap passes 700 MB), then wake.
 **Expected**:
 - Logcat: `Headset woke — starting a fresh player process (slept N min)` (or `(native heap N MB)`), then a new `com.poetics.kiosk:vr` PID and `Playback starting`.
 - The film starts from the intro within ~10 s; PSS ~300–400 MB and flat while playing.
 - A sleep of 15 min or less keeps the same PID (no fresh player).
 - Sleeping again within 2 s of the wake must not leave passthrough or a stuck player; the next wake plays.
+
+### TC-4.9 Player releases itself after 15 min asleep (v1.2.3)
+**Steps**: Sleep the headset mid-film for 17 min, sampling `pidof com.poetics.kiosk:vr`, then wake. Then run one more short visitor.
+**Expected**:
+- At ~15 min asleep, logcat: `Asleep for 15 min — releasing the player; the next wake starts a fresh one`, and the `:vr` process is gone.
+- On the wake, logcat: `Spatial player is gone (ran Ns) — starting the film again`, then `Playback starting`. The film starts from the intro on this first wake.
+- The next short visitor reuses that player (same PID).
+- A player that dies within 30 s of its launch is not restarted at once (`died Ns after launch — waiting for the next wake`), so a crash cannot loop.
 
 ---
 
@@ -290,7 +300,7 @@ $ADB shell appops set com.poetics.kiosk MANAGE_EXTERNAL_STORAGE default
 ```bash
 echo "" | $ADB shell "cat - > /sdcard/Android/media/com.poetics.kiosk/bad_360.mp4"
 ```
-**Expected**: Graceful error handling — spatial finishes or flat shows ERROR state and exits lock task. No crash. The kiosk stays armed (only a deliberate exit disarms); log `Spatial playback closed without admin exit — kiosk stays armed`.
+**Expected**: Graceful error handling — spatial finishes or flat shows ERROR state and exits lock task. No crash. The kiosk stays armed (only a deliberate exit disarms); log `Spatial player closed after a failure — waiting for the next wake to retry`, then `Spatial playback closed without admin exit — kiosk stays armed`. The film is not started again until the next wake.
 
 ### TC-8.4 Rapid arm/disarm
 **Steps**: Arm → disarm → re-arm quickly several times.

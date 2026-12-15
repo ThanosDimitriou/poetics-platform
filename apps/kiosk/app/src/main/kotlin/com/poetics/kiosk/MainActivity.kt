@@ -113,6 +113,11 @@ class MainActivity : ComponentActivity() {
             playbackEngine.relaunchPending = true
             intent.removeExtra(EXTRA_RELAUNCH_PLAYER)
         }
+        if (intent?.getBooleanExtra(EXTRA_PLAYER_FAILED, false) == true) {
+            Log.i(TAG, "Spatial player closed after a failure — waiting for the next wake to retry")
+            playbackEngine.playerFailedPending = true
+            intent.removeExtra(EXTRA_PLAYER_FAILED)
+        }
     }
 
     override fun onResume() {
@@ -134,6 +139,9 @@ class MainActivity : ComponentActivity() {
 
         /** Sent by KioskSpatialPlaybackActivity when it was recreated after process death: start a fresh player. */
         const val EXTRA_RELAUNCH_PLAYER = "relaunch_player"
+
+        /** Sent by KioskSpatialPlaybackActivity when it closed after a failure: don't replay at once. */
+        const val EXTRA_PLAYER_FAILED = "player_failed"
     }
 }
 
@@ -177,9 +185,26 @@ private fun KioskContent(
         // the film plays again on the next wake or boot. DataStore writes from :vr don't
         // propagate reliably, so the disarm happens here in the main process.
         val adminExit = playbackEngine.adminExitPending
-        val relaunch = playbackEngine.relaunchPending && !adminExit
+        var relaunch = playbackEngine.relaunchPending && !adminExit
         if (relaunch) playbackEngine.relaunchPending = false
         if (playbackEngine.isSpatialPlaying.value || adminExit) {
+            val failed = playbackEngine.playerFailedPending
+            playbackEngine.playerFailedPending = false
+            // The player is gone without an admin exit or a failure: it released itself after
+            // a long sleep, or was killed (low memory, crash). If the headset is awake, the
+            // viewer is waiting for the film — play it now rather than on the next wake.
+            // A player that died soon after launch is not restarted, so a crash cannot loop.
+            if (!relaunch && !adminExit && !failed && isHeadsetAwake(activity) &&
+                !playbackEngine.isSpatialPlayerAlive()
+            ) {
+                val ranMs = android.os.SystemClock.elapsedRealtime() - playbackEngine.spatialLaunchedAt
+                if (ranMs >= MIN_RUN_BEFORE_REPLAY_MS) {
+                    Log.i("KioskContent", "Spatial player is gone (ran ${ranMs / 1000}s) — starting the film again")
+                    relaunch = true
+                } else {
+                    Log.w("KioskContent", "Spatial player died ${ranMs / 1000}s after launch — waiting for the next wake")
+                }
+            }
             playbackEngine.justReturnedFromSpatial()
             analyticsStore.refresh()
             if (adminExit) {
@@ -190,7 +215,7 @@ private fun KioskContent(
                 Log.i("KioskContent", "Spatial playback closed without admin exit — kiosk stays armed")
             }
             // Don't auto-play on the resume that cleans up spatial — unless the player
-            // handed back after being recreated, where the viewer is waiting for the film.
+            // handed back or went away (see above), where the viewer is waiting for the film.
             if (!relaunch) return@LaunchedEffect
         }
 
@@ -271,6 +296,12 @@ private fun KioskContent(
         )
     }
 }
+
+/** A spatial player that dies sooner than this after launch is not restarted at once. */
+private const val MIN_RUN_BEFORE_REPLAY_MS = 30_000L
+
+private fun isHeadsetAwake(activity: ComponentActivity): Boolean =
+    activity.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
 
 private const val VIDEO_WAIT_MS = 60_000L
 private const val VIDEO_WAIT_STEP_MS = 2_000L

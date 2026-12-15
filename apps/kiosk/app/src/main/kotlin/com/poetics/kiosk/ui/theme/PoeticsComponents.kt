@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
@@ -40,6 +42,20 @@ fun PoeticsWordmark(modifier: Modifier = Modifier, height: Dp = 20.dp) {
         contentScale = ContentScale.Fit,
         modifier = modifier.height(height),
     )
+}
+
+/** The logo with the app version left-aligned beneath it, so staff can tell which build a headset runs. */
+@Composable
+fun PoeticsWordmarkWithVersion(modifier: Modifier = Modifier, height: Dp = 20.dp) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
+        PoeticsWordmark(height = height)
+        Spacer(modifier = Modifier.height(PoeticsSpace.s4))
+        Text(
+            text = "v${com.poetics.kiosk.BuildConfig.VERSION_NAME}",
+            style = PoeticsType.Caption,
+            color = PoeticsColors.InkSoft,
+        )
+    }
 }
 
 /** Overline: caption size, ink-soft, sentence case. */

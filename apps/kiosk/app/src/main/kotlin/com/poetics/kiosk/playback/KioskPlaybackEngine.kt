@@ -77,6 +77,15 @@ class KioskPlaybackEngine(
     @Volatile
     var relaunchPending: Boolean = false
 
+    /** Set when the spatial player closed after a failure (missing file, player error). */
+    @Volatile
+    var playerFailedPending: Boolean = false
+
+    /** elapsedRealtime() of the last spatial launch; 0 if none. */
+    @Volatile
+    var spatialLaunchedAt: Long = 0L
+        private set
+
     /** Film last handed to the spatial activity; a running player is reused only for the same film. */
     private var lastSpatialVideoFileName: String? = null
 
@@ -200,6 +209,7 @@ class KioskPlaybackEngine(
         _playbackState.value = PlaybackState.LOADING
         _isSpatialPlaying.value = true
         _errorMessage.value = null
+        spatialLaunchedAt = android.os.SystemClock.elapsedRealtime()
 
         appContext.startActivity(intent)
         return true
